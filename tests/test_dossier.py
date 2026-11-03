@@ -16,7 +16,7 @@ class DossierTest(unittest.TestCase):
     def test_offline_build_marks_saleflow(self):
         with mock.patch.object(dossier, "saleflow_blocks", return_value=({}, [], "Saleflow 401")), \
              mock.patch.object(dossier, "card_facts", return_value={}):
-            r = dossier.build(1142, ["петличный микрофон"], 30, None)
+            r = dossier.build(1142, ["петличный микрофон"], 30, None, save=False)
         self.assertEqual(r["saleflow_error"], "Saleflow 401")
         self.assertIn(r["decision"], ("HOLD", "WATCHLIST", "REJECT"))     # без уникальности и КП — не выше WATCHLIST
 

@@ -209,6 +209,100 @@ def economics(seg: dict, buyer: float, yuan: float, sid: int, facts: dict | None
                "margin_spp18": marg.get((18, y, 300)), "margin_spp0": marg.get((0, y, 300))}
 
 
+# Жалоба → что меняем в товаре → как проверяем образец (внешнее исследование 03.11: «complaint-driven blueprint»)
+BLUEPRINT = [
+    (("магнит",), "без магнитов: клапан/лента/молния (запрет пользователя = наше отличие)", "в коробке и чехле нет магнитов"),
+    (("запах", "краск"), "краска без запаха, проветривание перед упаковкой", "запах через 24 ч после вскрытия"),
+    (("линя", "ворс", "лезет"), "плотный синтетический ворс, клей + обжим обоймы", "3 мойки: ≤ 5 ворсинок на кисть"),
+    (("комплект", "чехол", "мало"), "состав на фото = в коробке; чехол и всё заявленное в комплекте", "сверка комплектации при приёмке у ФФ"),
+    (("ручк", "ферул", "отвал"), "клей + обжим, ручка не шатается", "тянуть ворс, крутить ручку"),
+    (("колюч", "жёстк", "жестк"), "мягкий ворс", "тест на коже лица и руки"),
+    (("набира", "растуш"), "форма каждой кисти под задачу (по номерам в гиде)", "тест нанесения тон/пудра/тени"),
+    (("качеств", "дёшев", "дешев"), "премиальные материалы и сборка; крупные фото деталей в карточке", "осмотр образца: ворс, обойма, вес"),
+    (("размер",), "точные размеры в карточке", "замер образца"),
+    (("фото", "цвет"), "только реальные фото образца", "сверка образца с фото"),
+    (("повреж", "грязн"), "коробка + плёнка, упаковка у ФФ", "тестовая отправка"),
+    (("брак", "дефект"), "проверка партии у ФФ", "выборочно 10 % партии"),
+    (("не пришло", "не тот товар"), "этикетка и штрихкод на каждой коробке", "проверка маркировки у ФФ"),
+]
+
+
+def complaint_blueprint(md: str, min_share: float = 5.0) -> list[dict]:
+    """Темы жалоб ≥ min_share % из отчёта product_deep + 2 цитаты + что меняем + как проверяем."""
+    themes, quotes, cur, all_q = [], {}, None, []
+    for line in md.splitlines():
+        m = re.match(r"\| (.+?) \| (\d+) \| (\d+) %", line)
+        if m:
+            themes.append((m.group(1).strip(), int(m.group(2)), int(m.group(3))))
+        h = re.match(r"\*\*(.+?)\*\*$", line.strip())
+        if h:
+            cur = h.group(1)
+            quotes.setdefault(cur, [])
+        elif cur and line.startswith("- «"):
+            all_q.append(line[2:].strip())
+            if len(quotes[cur]) < 2:
+                quotes[cur].append(line[2:].strip()[:150])
+    magnet_q = list(dict.fromkeys(q[:150] for q in all_q if "магнит" in q.lower()))
+    out = []
+    for name, n, share in themes:
+        if share < min_share:
+            continue
+        rule = next((r for r in BLUEPRINT if any(k in name.lower() for k in r[0])), (None, "читать отзывы вручную", "—"))
+        out.append({"theme": name, "n": n, "share": share, "quotes": quotes.get(name, []), "fix": rule[1], "test": rule[2]})
+    if magnet_q:
+        out.append({"theme": "магниты в чехлах/коробках конкурентов", "n": len(magnet_q), "share": None, "quotes": magnet_q[:2],
+                    "fix": BLUEPRINT[0][1], "test": BLUEPRINT[0][2]})
+    return out
+
+
+def listing_quality(rows: list[dict]) -> dict:
+    """Качество карточек лидеров сегмента (внешнее исследование: «listing quality») — из выгрузки, бесплатно.
+    Балл 0–100: фото ≥ 8 (20), видео (20), рейтинг ≥ 4,8 (20), отзывы (до 20 при ≥ 500), название 40–120 знаков (10), описание ≥ 1 000 (10)."""
+    if not rows:
+        return {}
+    pts, scored = [], []
+    for r in rows:
+        s = (20 if (r.get("picscount") or 0) >= 8 else 10 * (r.get("picscount") or 0) / 8) + (20 if r.get("hasvideo") else 0) \
+            + (20 if (r.get("rating") or 0) >= 4.8 else 0) + min(20, 20 * (r.get("comments") or 0) / 500) \
+            + (10 if 40 <= (r.get("name_length") or 0) <= 120 else 0) + (10 if (r.get("description_length") or 0) >= 1000 else 0)
+        pts.append(s)
+        scored.append((round(s), r))
+    n = len(rows)
+    return {"n": n, "score": round(st.mean(pts)), "no_video": sum(1 for r in rows if not r.get("hasvideo")),
+            "few_photos": sum(1 for r in rows if (r.get("picscount") or 0) < 8),
+            "low_rating": sum(1 for r in rows if (r.get("rating") or 5) < 4.6),
+            "short_desc": sum(1 for r in rows if (r.get("description_length") or 0) < 1000),
+            "weakest": sorted(scored, key=lambda x: x[0])[:3]}
+
+
+def cash_scenarios(sid: int, seg: dict, econ: dict, buyer: float, yuan: float) -> list[dict]:
+    """Медведь / база / бык на 6 месяцев (внешнее исследование: «bull/base/bear») через src.budget_sim.simulate:
+    кривые P25/P50/P75 продаж новичков сегмента × разгон по месяцам; параметры — config/project.yaml → launch."""
+    from src.budget_sim import simulate
+    from src.datastore import products
+    from src.screen_white import seller_for
+    from src.white_import import CUSTOMS
+    lo, hi = map(int, seg["band"].split("-"))
+    new = sorted(r.get("sales") or 0 for r in (products(sid, MONTH)[0] or [])
+                 if lo <= (r.get("final_price") or 0) < hi and (r.get("sales") or 0) > 0
+                 and P("newcomer_from") <= (r.get("sku_first_date") or "") <= P("newcomer_to"))
+    if len(new) < 2:
+        return []
+    q = {"P25": new[len(new) // 4], "P50": st.median(new), "P75": new[min(len(new) - 1, int(len(new) * 0.75))]}
+    ramp = P("launch.ramp")
+    curve = {k: [round(v * f, 1) for f in ramp] for k, v in q.items()}
+    seller, spp = seller_for(sid, buyer)
+    e = {"yuan": yuan, "weight_kg": econ["kg"], "seller_price": seller or round(buyer / 0.82), "volume_l": econ["vol"],
+         "buyout_pct": econ["buyout"], "drr_pct": 15, "commission_pct": econ["com"], "tax_pct": 10, "curve": curve,
+         "second_card_share": 0, "lead_days": P("launch.lead_days"), "payout_lag_days": P("launch.payout_lag_days"),
+         "launch_fixed_rub": P("launch.fixed_rub"), "batch_fixed_rub": CUSTOMS}
+    out = []
+    for name, key in (("медведь (P25)", "P25"), ("база (P50)", "P50"), ("бык (P75)", "P75")):
+        r = simulate(e, P("launch.budget_rub"), curve[key], 1, P("launch.days"))
+        out.append({"name": name, "per_month": q[key], **r})
+    return out
+
+
 def benchmark() -> dict:
     """Планка — текущий товар, посчитанный тем же кодом и теми же данными (config/project.yaml → benchmark)."""
     b = P("benchmark")
@@ -224,14 +318,14 @@ def benchmark() -> dict:
 
 def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float | None, yuan_kw: list[str] | None = None,
           offer: int | None = None, abroad: str | None = None, complaints: bool = False, vol: float | None = None,
-          use_saleflow: bool = True) -> dict:
+          use_saleflow: bool = True, save: bool = True) -> dict:
     today = dt.date.today()
     master, pool = load_row("data/processed/niche_master_*.json", sid), load_row("data/processed/niche_pool_*.json", sid)
     seg = best_segment(sid, (pool or {}).get("band"))
     subj = (master or {}).get("subject") or (seg or {}).get("subj") or str(sid)
     if not queries:
         queries = [subj.lower()]
-    src_ok, src_no = [], []
+    src_ok, src_no, ev = [], [], []          # ev — происхождение цифр: (блок, источник, метка)
     L = [f"# Досье ниши {sid} «{subj}» — {today}", "",
          "Все источники проекта в одном анализе. ✅ — данные, ⚠️ — оценка/допущение, — — недоступно. "
          f"Продажи Saleflow — {MONTH} (данным > 30 дней — вывод предварительный). Пороги — config/project.yaml.", ""]
@@ -242,6 +336,7 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
               f"продаж на продавца {master['per_seller']}; медиана {master['price']} ₽; выкуп {master['buyout']} %; документы {master['docs']} "
               f"{master.get('flags') or ''}. Причины: {'; '.join(master['why']) or 'все пороги'}.", ""]
         src_ok.append("мастер-список (снимок всех ниш)")
+        ev.append(("1 паспорт", f"wb_subjects_list {MONTH} (Saleflow)", "факт (рынок, предварительно)"))
     else:
         L += ["— нет в мастер-списке (python -m src.wb screen)", ""]
     L += ["## 2. Лучший ценовой сегмент (копилка)", ""]
@@ -254,6 +349,7 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
                      f"проверить свежим месяцем (fbs-check) или по полному топ-500.")
         L.append("")
         src_ok.append("сегменты (товары за июль)")
+        ev.append(("2 сегмент", f"screen_white_*_all (Saleflow products {MONTH})", "факт (рынок, предварительно)"))
     else:
         L += ["— товары ниши не скачаны (очередь: python -m src.wb collect)", ""]
     # 3
@@ -297,10 +393,15 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
         lo, hi = seg["band"].split("-")
         subprocess.run([sys.executable, "-m", "src.product_deep", str(sid), "--price", lo, hi], cwd=ROOT, capture_output=True)
     f8 = latest(f"reports/product_deep_{sid}_*.md")
+    bp = []
     if f8:
-        rows = [x for x in f8.read_text(encoding="utf-8").splitlines() if x.startswith("| ") and "%" in x and "кандидат" in x][:5]
-        L += [f"✅ `{f8.name}`:"] + (rows or ["(нет темы ≥ 12 %)"]) + [""]
+        bp = complaint_blueprint(f8.read_text(encoding="utf-8"))
+        L += [f"✅ `{f8.name}` — чертёж товара из жалоб (темы ≥ 5 % негатива):", "",
+              "| Жалоба | Доля | Что меняем в товаре | Как проверяем образец | Цитата |", "|---|---:|---|---|---|"]
+        L += [f"| {b['theme']} | {str(b['share']) + ' %' if b['share'] is not None else str(b['n']) + ' отз.'} | {b['fix']} | {b['test']} | "
+              f"{(b['quotes'][0] if b['quotes'] else '—').replace('|', '/')} |" for b in bp] + [""]
         src_ok.append("жалобы product_deep")
+        ev.append(("8 жалобы", f8.name, "факт (отзывы WB)"))
     else:
         L += [f"— отчёта нет: python -m src.product_deep {sid} --include \"<слова типа>\" (бесплатно, 5–15 мин)", ""]
         src_no.append("жалобы (запустить product_deep)")
@@ -316,6 +417,7 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
     if hits:
         L += [f"✅ {'аргумент --abroad' if abroad else fa.parent.name + '/' + fa.name}:"] + [f"- {h}" for h in hits] + [""]
         src_ok.append("спрос за рубежом (Exa)")
+        ev.append(("9 зарубеж", "--abroad" if abroad else f"{fa.parent.name}/{fa.name}", "оценка сервисов / отзывы Amazon"))
     else:
         L += [f"— нет файла data/raw/exa/<дата>/abroad_{sid}.md с цифрами — /analiz шаг 1 (Exa) должен его записать", ""]
         src_no.append("спрос за рубежом (запустить /analiz шаг 1 — Exa)")
@@ -324,13 +426,14 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
     y50, y75, ysrc = yuan_from_1688(sid, yuan_kw, offer)
     buyer = price_arg or (seg or {}).get("buyer") or (master or {}).get("price") or 0
     if yuan_arg:
-        yuan, ytag = yuan_arg, "✅ задано (КП/1688)"
+        yuan, ytag = yuan_arg, "⚠️ задано вручную (--yuan) — до КП это оценка"
     elif y50:
         yuan, ytag = y50, ysrc
     else:
         pct = P("pool.china_pct")
         yuan, ytag = round(buyer * pct / 100 / 13.29, 1), f"⚠️ оценка ¥ = {pct} % цены ({ysrc}; поиск: python -m src.brightdata_client s1688 …, 1 кредит)"
     L += [f"{ytag}; в расчёте ¥ {yuan}.", ""]
+    ev.append(("10 ¥", ytag[:90], "задано вручную — проверить КП" if yuan_arg else ("оценка" if ytag.startswith("⚠️") else "факт (выдача 1688)")))
     # 11–14
     L += ["## 10b. Карточки WB: габариты, ЧЗ, магнит (бесплатно, CDN)", ""]
     facts = card_facts(sid, (seg or {}).get("band")) if seg else {}
@@ -342,9 +445,30 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
         src_ok.append("карточки WB (CDN)")
     else:
         L += ["— карточки не получены (объём — из выгрузки или допущение)", ""]
+    L += ["## 10c. Качество карточек лидеров (чем наша карточка сильнее)", ""]
+    lq = {}
+    if seg:
+        from src.datastore import products
+        lo, hi = map(int, seg["band"].split("-"))
+        top = sorted((r for r in (products(sid, MONTH)[0] or []) if lo <= (r.get("final_price") or 0) < hi),
+                     key=lambda r: -(r.get("sales") or 0))[:10]
+        lq = listing_quality(top)
+    if lq:
+        L += [f"✅ топ-{lq['n']} сегмента: средний балл {lq['score']}/100; без видео {lq['no_video']}, < 8 фото {lq['few_photos']}, "
+              f"рейтинг < 4,6 у {lq['low_rating']}, описание < 1 000 знаков у {lq['short_desc']}.",
+              "Слабейшие: " + "; ".join(f"{r['id']} ({s}/100, {r.get('picscount') or 0} фото, видео {'да' if r.get('hasvideo') else 'нет'}, "
+                                        f"рейтинг {r.get('rating') or '—'})" for s, r in lq["weakest"]) + ".",
+              "Наша карточка: ≥ 10 фото, видео, описание ≥ 1 000 знаков, ответы на жалобы из блока 8 на слайдах.", ""]
+        ev.append(("10c карточки", f"Saleflow products {MONTH}", "факт (выгрузка)"))
+    else:
+        L += ["— нет выгрузки сегмента", ""]
     L += ["## 11–13. Комиссия кабинета, СПП Evirma, экономика (СПП 18 / 10 / 0 %, ¥ и ¥ × 1,3, партия 100 / 300)", ""]
     econ_lines, econ = economics(seg, buyer, yuan, sid, facts) if buyer else (["— нет цены"], {})
     L += econ_lines + [""]
+    if econ:
+        ev.append(("11 комиссия", "WB API (src/commission.py)", "факт кабинета"))
+        ev.append(("12 СПП", "Evirma latest_snapshot", "факт (конкуренты)"))
+        ev.append(("13 экономика", "src/unit_econ am_fbs + src/white_import", "модель; объём — " + (facts.get("vol_src") or "допущение")))
     L += ["## 14. Риск (Монте-Карло, 10 000 сценариев, партия 300)", ""]
     mc = None
     if econ:
@@ -353,6 +477,23 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
         _, spp_ev = seller_for(sid, buyer)
         mc = simulate(buyer, spp_ev if spp_ev is not None else 18, yuan, econ["kg"], econ["vol"], econ["com"], econ["buyout"], batch=300)
         L += [f"✅ риск убытка {mc['loss_pct']} %; прибыль/шт P10/P50/P90 {mc['p10']}/{mc['p50']}/{mc['p90']} ₽; маржа P50 {mc['m50']} %.", ""]
+    L += ["## 14b. Деньги на 6 месяцев: медведь / база / бык (бюджет и разгон — config/project.yaml → launch, допущения)", ""]
+    sc = cash_scenarios(sid, seg, econ, buyer, yuan) if (seg and econ) else []
+    if sc:
+        L += [f"Бюджет {fmt(P('launch.budget_rub'))} ₽, поставка {P('launch.lead_days')} дн., выплаты WB через {P('launch.payout_lag_days')} дн., "
+              f"разовые {fmt(P('launch.fixed_rub'))} ₽, разгон {P('launch.ramp')}.", "",
+              "| Сценарий | Продаж новичка/мес | 1-я партия | Продано за 6 мес | Дней без товара | Мин. деньги | Прибыль 6 мес | Стоимость в конце |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|"]
+        for s in sc:
+            if s.get("fail"):
+                L.append(f"| {s['name']} | {s['per_month']} | {s['n0']} | бюджета не хватает на партию | — | — | — | — |")
+            else:
+                L.append(f"| {s['name']} | {s['per_month']} | {s['n0']} | {fmt(s['sold'])} | {s['oos_days']} | {fmt(s['min_cash'])} ₽ | "
+                         f"{fmt(s['profit'])} ₽ | {fmt(s['end_value'])} ₽ |")
+        L.append("")
+        ev.append(("14b сценарии", "src.budget_sim + config/project.yaml launch", "оценка (допущения запуска)"))
+    else:
+        L += ["— мало новичков в сегменте или нет экономики", ""]
     # 15 решение
     p50 = (seg or {}).get("new_p50") or 0
     month = round((econ.get("profit15_spp18_300") or 0) * p50) if econ else 0
@@ -383,13 +524,17 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
           f"Прибыль новичка ≈ {fmt(month)} ₽/мес (прибыль/шт при СПП 18 %, ДРР 15 %, партия 300 × P50 новичка {p50}) "
           f"против планки {bench['name']} ≈ {fmt(bench['month'])} ₽/мес (тот же расчёт) — [оценка].", "",
           "## Источники", "", "Использовано: " + "; ".join(src_ok), "", "Недоступно / не запущено: " + ("; ".join(src_no) or "—"), "",
+          "### Происхождение цифр", "", "| Блок | Источник | Метка |", "|---|---|---|"] + [f"| {a} | {b} | {c} |" for a, b, c in ev] + ["",
           "Следующий шаг: " + ("новый токен Saleflow → повторить досье (блоки 4–7)" if err else d["next_action"])]
     out = {"sid": sid, "subject": subj, "decision": d["decision"], "month_est": month, "bench_month": bench["month"],
            "legal": gates["legal"]["status"], "margin_spp18": econ.get("margin_spp18") if econ else None, "loss_pct": (mc or {}).get("loss_pct"),
            "uniqueness": uniq, "yuan": yuan, "yuan_src": "оценка" if ytag.startswith("⚠️ оценка") else ("1688 без фильтра" if ytag.startswith("⚠️") else "1688/КП"), "buyer": buyer, "docs": (master or {}).get("docs"), "saleflow_error": err,
-           "sources_ok": src_ok, "sources_missing": src_no}
-    (ROOT / f"reports/dossier_{sid}_{today}.md").write_text("\n".join(L), encoding="utf-8")
-    json.dump(out, open(ROOT / f"data/processed/dossier_{sid}_{today}.json", "w", encoding="utf-8"), ensure_ascii=False)
+           "sources_ok": src_ok, "sources_missing": src_no, "evidence": [{"block": a, "source": b, "label": c} for a, b, c in ev],
+           "blueprint": bp, "listing_score": lq.get("score") if lq else None,
+           "scenarios": [{k: s.get(k) for k in ("name", "per_month", "profit", "oos_days", "min_cash", "fail")} for s in sc]}
+    if save:                                   # тесты и selftest не трогают настоящие отчёты
+        (ROOT / f"reports/dossier_{sid}_{today}.md").write_text("\n".join(L), encoding="utf-8")
+        json.dump(out, open(ROOT / f"data/processed/dossier_{sid}_{today}.json", "w", encoding="utf-8"), ensure_ascii=False)
     return out
 
 

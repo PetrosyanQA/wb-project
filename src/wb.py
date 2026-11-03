@@ -196,7 +196,7 @@ def selftest() -> int:
     def s_dossier():
         from src import dossier
         with mock.patch.object(dossier, "saleflow_blocks", return_value=({}, [], "selftest: Saleflow не вызывается")),              mock.patch.object(dossier, "card_facts", return_value={}):
-            r = dossier.build(1142, ["петличный микрофон"], 30, None)
+            r = dossier.build(1142, ["петличный микрофон"], 30, None, save=False)
         assert r["decision"] in ("HOLD", "WATCHLIST", "REJECT"), f"решение {r['decision']} выше WATCHLIST без уникальности"
         assert r["bench_month"] > 0, "планка не посчиталась"
         return f"1142 → {r['decision']}, ≈ {r['month_est']} ₽/мес против планки {r['bench_month']}"
