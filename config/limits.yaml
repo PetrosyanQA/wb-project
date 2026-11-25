@@ -1,0 +1,14 @@
+# Лимиты проекта — одно место (по образцу limits.md из setup_wb_project_v2, 25.11.2026).
+# Читают: /pipeline, unit-economist, weekly-report, src/decision.py (trial_batch_ok). Значения — из project.yaml → launch и КП;
+# неизвестное = null + причина. Внутри цикла не менять; новый цикл — с уроком в learning/LESSONS.md.
+capital_rub: 161000            # ≈ 2 000 USD × 80,56 (= project.yaml → launch.budget_rub)
+trial_batch_max_share: 0.20    # пробная партия не больше 20 % капитала → ≤ 32 200 ₽ на партию
+untouchable_reserve_rub: null  # [нет данных] решает пользователь
+breakeven_price_rub: null      # [нет данных] считается досье по КП (не оценка)
+ads:
+  daily_budget_rub: null       # [нет данных] до первой карточки
+  max_share_of_price: 0.15     # ДРР старта = 15 % (config/unit_economics.yaml)
+stock:
+  warn_days_left: 14           # предупреждать, если остатка хватит меньше чем на 14 дней
+  supplier_lead_days: 45       # = project.yaml → launch.lead_days
+only_with_user_yes: "любые изменения в кабинете WB, закупки, акции, новые кампании, письма поставщикам, push"

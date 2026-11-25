@@ -38,3 +38,8 @@ data/wb_mcp/
 .arena/
 data/processed/*.log
 docs/**/*.pdf
+
+# уборка 2026-11-26: фото поставщиков и конкурентов, производные данные (кроме уже отслеживаемых) — не в git
+marketing/*/suppliers/
+data/processed/watch_437/
+data/processed/monitor_249/

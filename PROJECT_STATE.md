@@ -236,3 +236,6 @@
   40 модулей-снимков → `src/archive/`, клиент Saleflow fbs=1 + кэш + сырой JSON + стоп при запасе 50. Первое при токене — `src.wb fbs-check`.
 - Версия 1.0 (02.11): `config/project.yaml` (пороги/даты/бюджеты/планка), новый `/analiz` (5 шагов вокруг досье), `CLAUDE.md` 87 строк,
   досье: юр. ворота, фильтр 1688, габариты из карточек WB, планка тем же кодом (кисти 103 093 ₽/мес); `src.wb selftest` 7/7 PASS.
+
+## 2026-11-25 — перестройка по образцу setup_wb_project_v2
+Агенты `.claude/agents/` (skeptic и др.), `/pipeline`, скиллы `.claude/skills/`, `config/limits.yaml`, `journal.md`; ворота `skeptic` в `src/decision.py`. Не закоммичено. Кисти 437: WATCHLIST.

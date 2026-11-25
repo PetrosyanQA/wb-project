@@ -9,6 +9,7 @@
   экономика / поставщик ESTIMATE                         → WATCHLIST (можно запросить КП и образец, нельзя платить партию)
   уникальность SIGNAL_ONLY                               → WATCHLIST
   нет образца                                            → нельзя SOURCE (максимум «заказать образец»)
+  нет вердикта skeptic = PASS («ПРОПУСКАЮ»)               → нельзя TEST / SCALE (партию не покупаем)
   нет тестовых продаж                                    → нельзя SCALE
 """
 from __future__ import annotations
@@ -46,9 +47,24 @@ def decide(c: dict) -> dict:
                     "получить КП с нужной комплектацией и заказать образец (партию не оплачивать)")
     if s("sample") != "PASS":
         return _out(c, g, "SOURCE", "MEDIUM", ["sample"], "заказать и проверить образец по жалобам")
+    if s("skeptic") != "PASS":     # образец XML-цепочки /pipeline: партию без вердикта «ПРОПУСКАЮ» от skeptic не покупаем
+        return _out(c, g, "SOURCE", "MEDIUM", ["skeptic"],
+                    "запустить агента skeptic (.claude/agents/skeptic.md): нужен вердикт ПРОПУСКАЮ до тестовой партии")
     if s("test_sales") != "PASS":
         return _out(c, g, "TEST", "MEDIUM", ["test_sales"], "тестовая партия 50–100 шт → живая карточка → 30 дней → kill_rules")
     return _out(c, g, "SCALE", "HIGH", [], "основная партия по config/launch.yaml")
+
+
+def trial_batch_ok(batch_cost_rub: float, limits: dict | None = None) -> tuple[bool, str]:
+    """Пробная партия ≤ trial_batch_max_share капитала (config/limits.yaml; правило примера setup_wb_project_v2, 25.11.2026)."""
+    lim = limits if limits is not None else yaml.safe_load((CFG.parent / "limits.yaml").read_text(encoding="utf-8"))
+    cap, share = lim.get("capital_rub"), lim.get("trial_batch_max_share", 0.20)
+    if not cap:
+        return False, "капитал не задан в config/limits.yaml"
+    cap_batch = cap * share
+    if batch_cost_rub > cap_batch:
+        return False, f"партия {batch_cost_rub:,.0f} ₽ больше лимита {cap_batch:,.0f} ₽ ({share:.0%} капитала) — уменьшить".replace(",", " ")
+    return True, f"партия {batch_cost_rub:,.0f} ₽ в лимите {cap_batch:,.0f} ₽ ({share:.0%} капитала)".replace(",", " ")
 
 
 def discovery_warning(c: dict, today: dt.date | None = None) -> str:

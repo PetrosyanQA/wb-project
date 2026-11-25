@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="hy"><head><meta charset="utf-8">
+<title>Նիշաների սքորինգ — 2026-09-27</title>
+<style>
+ body{font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;
+      background:#0f1115;color:#e8eaed}
+ h1{font-size:20px;margin:0 0 4px} .sub{color:#9aa0a6;margin-bottom:16px;font-size:13px}
+ .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+ input,select{background:#1b1e24;border:1px solid #2c313a;color:#e8eaed;padding:7px 10px;
+      border-radius:7px;font-size:13px}
+ input{min-width:230px}
+ .chip{padding:5px 11px;border-radius:99px;font-size:12px;border:1px solid #2c313a;
+      cursor:pointer;user-select:none;background:#1b1e24}
+ .chip.on{background:#2b4b32;border-color:#3f7a4d}
+ table{border-collapse:collapse;width:100%;font-size:13px}
+ th,td{padding:7px 9px;border-bottom:1px solid #22262e;text-align:right;white-space:nowrap}
+ th{position:sticky;top:0;background:#171a20;cursor:pointer;user-select:none;text-align:right;
+      font-weight:600;color:#c7cbd1}
+ th:hover{color:#fff}
+ td:nth-child(2),th:nth-child(2),td:last-child,th:last-child{text-align:left;white-space:normal}
+ tr:hover td{background:#171a20}
+ .A{color:#5ed37e;font-weight:700} .B{color:#e4c95b;font-weight:600}
+ .C{color:#9aa0a6} .X{color:#e2695f}
+ .bad{color:#e2695f} .good{color:#5ed37e}
+ .muted{color:#6b7280}
+ footer{margin-top:18px;color:#6b7280;font-size:12px}
+</style></head><body>
+<h1>Նիշաների սքորինգ</h1>
+<div class="sub">2026-09-27 · մաղվել է 10 նիշա · 0 API հարցում ·
+  սեղմիր սյան վրա՝ սորտավորելու համար</div>
+<div class="bar">
+  <input id="q" placeholder="Որոնում նիշայի անունով…">
+  <span class="chip on" data-t="A">🟢 A (≥70)</span>
+  <span class="chip on" data-t="B">🟡 B (55–69)</span>
+  <span class="chip" data-t="C">⚪️ C (40–54)</span>
+  <span class="chip" data-t="X">❌ մերժված</span>
+  <span id="cnt" class="muted"></span>
+</div>
+<table id="t"><thead><tr><th>#</th><th>Նիշա</th><th>Սքոր</th><th>Մաղ</th><th>Զոնդ</th><th>Աճ %</th><th>Տոպ-10 %</th><th>1 վաճ. %</th><th>Կարծիք</th><th>Թարմ %</th><th>Շրջ. ₽</th><th>SKU</th><th>₽/SKU</th><th>Միջին գին</th><th>Խումբ</th><th>Ազդանշաններ</th></tr></thead><tbody></tbody></table>
+<footer>Սքոր = 40% էժան մաղ + 60% զոնդ։ Զոնդը տեսնում է մոնոպոլիան, աճը, կարծիքների բարիերը
+և թարմ քարտերի հաջողությունը։ Խորը որոշման համար՝ trend_scan + niche_scan + unit_econ։</footer>
+<script>
+const DATA = [{"path": "Дом/Хранение вещей", "score": 92.0, "cheap_score": 95.2, "probe_score": 89.8, "growth_pct": 31.2, "top10_share": 41.0, "top_seller_share": 12.0, "comments_barrier": 150, "fresh_pct": 33.0, "revenue": 34000000, "sku": 310, "revenue_per_sku": 109677, "avg_price": 890, "tier": "A", "flags": "🟢 աճում է +31.2% 🟢 թարմ քարտերը բեկում են անում (33.0%)"}, {"path": "Автотовары/Аксессуары салона", "score": 90.7, "cheap_score": 98.2, "probe_score": 85.7, "growth_pct": 18.4, "top10_share": 34.0, "top_seller_share": 9.0, "comments_barrier": 210, "fresh_pct": 28.0, "revenue": 28000000, "sku": 240, "revenue_per_sku": 116667, "avg_price": 1180, "tier": "A", "flags": "🟢 թարմ քարտերը բեկում են անում (28.0%)"}, {"path": "Канцтовары/Органайзеры", "score": 74.6, "cheap_score": 77.4, "probe_score": 72.8, "growth_pct": 2.4, "top10_share": 38.0, "top_seller_share": 14.0, "comments_barrier": 90, "fresh_pct": 20.0, "revenue": 6800000, "sku": 120, "revenue_per_sku": 56667, "avg_price": 970, "tier": "A", "flags": ""}, {"path": "Дом/Ванная/Аксессуары", "score": 67.9, "cheap_score": 88.0, "probe_score": 54.5, "growth_pct": 8.0, "top10_share": 55.0, "top_seller_share": 21.0, "comments_barrier": 320, "fresh_pct": 15.0, "revenue": 23000000, "sku": 260, "revenue_per_sku": 88462, "avg_price": 1290, "tier": "B", "flags": ""}, {"path": "Спорт/Йога/Коврики", "score": 67.3, "cheap_score": 96.4, "probe_score": 47.9, "growth_pct": 4.2, "top10_share": 47.0, "top_seller_share": 18.0, "comments_barrier": 640, "fresh_pct": 12.0, "revenue": 61000000, "sku": 520, "revenue_per_sku": 117308, "avg_price": 2300, "tier": "B", "flags": ""}, {"path": "Дом/Кухня/Органайзеры", "score": 53.0, "cheap_score": 95.0, "probe_score": 25.0, "growth_pct": 12.1, "top10_share": 83.0, "top_seller_share": 51.0, "comments_barrier": 430, "fresh_pct": 6.0, "revenue": 42000000, "sku": 380, "revenue_per_sku": 110526, "avg_price": 1450, "tier": "C", "flags": "🔴 մոնոպոլիա (տոպ-10 = 83.0%) 🔴 մեկ վաճառող 51.0%"}, {"path": "Детям/Развивающие игрушки", "score": 40.4, "cheap_score": 90.7, "probe_score": 6.9, "growth_pct": -22.0, "top10_share": 72.0, "top_seller_share": 38.0, "comments_barrier": 980, "fresh_pct": 3.0, "revenue": 18000000, "sku": 190, "revenue_per_sku": 94737, "avg_price": 1650, "tier": "C", "flags": "🟠 կարծիքների բարիեր 980 🔴 ընկնում է -22.0% 🟠 նոր քարտեր տոպ չեն մտնում"}, {"path": "Зоотовары/Игрушки для кошек", "score": 77.6, "cheap_score": 77.6, "probe_score": null, "growth_pct": 14.0, "top10_share": 36.0, "top_seller_share": 11.0, "comments_barrier": 120, "fresh_pct": 24.0, "revenue": 9500000, "sku": 150, "revenue_per_sku": 63333, "avg_price": 640, "tier": "X", "flags": "միջին գին 640 ₽ դուրս է բյուջեից"}, {"path": "Красота/Аксессуары для волос", "score": 43.3, "cheap_score": 43.3, "probe_score": null, "growth_pct": 9.0, "top10_share": 29.0, "top_seller_share": 7.0, "comments_barrier": 1450, "fresh_pct": 18.0, "revenue": 190000000, "sku": 4200, "revenue_per_sku": 45238, "avg_price": 420, "tier": "X", "flags": "միջին գին 420 ₽ դուրս է բյուջեից"}, {"path": "Электроника/Кабели", "score": 39.8, "cheap_score": 39.8, "probe_score": null, "growth_pct": 3.0, "top10_share": 44.0, "top_seller_share": 16.0, "comments_barrier": 2100, "fresh_pct": 9.0, "revenue": 240000000, "sku": 6100, "revenue_per_sku": 39344, "avg_price": 380, "tier": "X", "flags": "6100 SKU — գերբնակեցված; միջին գին 380 ₽ դուրս է բյուջեից"}];
+const COLS = [["rank", "#", "num"], ["path", "Նիշա", "text"], ["score", "Սքոր", "num"], ["cheap_score", "Մաղ", "num"], ["probe_score", "Զոնդ", "num"], ["growth_pct", "Աճ %", "num"], ["top10_share", "Տոպ-10 %", "num"], ["top_seller_share", "1 վաճ. %", "num"], ["comments_barrier", "Կարծիք", "num"], ["fresh_pct", "Թարմ %", "num"], ["revenue", "Շրջ. ₽", "num"], ["sku", "SKU", "num"], ["revenue_per_sku", "₽/SKU", "num"], ["avg_price", "Միջին գին", "num"], ["tier", "Խումբ", "text"], ["flags", "Ազդանշաններ", "text"]];
+let sortKey='score', sortDir=-1;
+const tiers = new Set(['A','B']);
+const fmt = (v,k)=>{
+  if(v===null||v===undefined||v==='') return '<span class=muted>—</span>';
+  if(typeof v!=='number') return v;
+  if(k==='score'||k==='cheap_score'||k==='probe_score') return v.toFixed(1);
+  if(k==='growth_pct') return `<span class="${v<0?'bad':'good'}">${v>0?'+':''}${v.toFixed(0)}</span>`;
+  if(k==='top10_share'||k==='top_seller_share') return `<span class="${v>70?'bad':''}">${v.toFixed(0)}</span>`;
+  if(k==='comments_barrier') return `<span class="${v>800?'bad':''}">${v.toLocaleString()}</span>`;
+  return Math.round(v).toLocaleString();
+};
+function render(){
+  const q=document.getElementById('q').value.toLowerCase();
+  let rows=DATA.filter(r=>tiers.has(r.tier)&&(!q||r.path.toLowerCase().includes(q)));
+  rows.sort((a,b)=>{const x=a[sortKey],y=b[sortKey];
+    if(x===null||x===undefined)return 1; if(y===null||y===undefined)return -1;
+    return (x>y?1:x<y?-1:0)*sortDir;});
+  document.querySelector('#t tbody').innerHTML=rows.map((r,i)=>'<tr>'+COLS.map(c=>{
+    let v=c[0]==='rank'?i+1:r[c[0]];
+    let cls=c[0]==='score'?r.tier:(c[0]==='tier'?r.tier:'');
+    return `<td class="${cls}">${fmt(v,c[0])}</td>`;}).join('')+'</tr>').join('');
+  document.getElementById('cnt').textContent=`ցուցադրված՝ ${rows.length} / ${DATA.length}`;
+}
+document.querySelectorAll('th').forEach((th,i)=>th.onclick=()=>{
+  const k=COLS[i][0]; sortDir=(k===sortKey)?-sortDir:-1; sortKey=k; render();});
+document.querySelectorAll('.chip').forEach(ch=>ch.onclick=()=>{
+  const t=ch.dataset.t; ch.classList.toggle('on');
+  tiers.has(t)?tiers.delete(t):tiers.add(t); render();});
+document.getElementById('q').oninput=render;
+render();
+</script></body></html>

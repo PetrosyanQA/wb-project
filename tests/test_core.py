@@ -382,7 +382,7 @@ class Architecture20261102(unittest.TestCase):
 
     def _g(self, **kw):
         base = dict(external_demand="PASS", wb_demand="PASS", uniqueness="SUPPORTED", supplier="VERIFIED",
-                    economics="VERIFIED", legal="PASS", sample="PASS", test_sales="PASS")
+                    economics="VERIFIED", legal="PASS", sample="PASS", skeptic="PASS", test_sales="PASS")
         base.update(kw)
         return {"gates": {k: {"status": v} for k, v in base.items()}}
 
@@ -391,10 +391,19 @@ class Architecture20261102(unittest.TestCase):
         self.assertEqual(decide(self._g())["decision"], "SCALE")
         self.assertEqual(decide(self._g(test_sales="UNKNOWN"))["decision"], "TEST")
         self.assertEqual(decide(self._g(sample="UNKNOWN", test_sales="UNKNOWN"))["decision"], "SOURCE")
+        self.assertEqual(decide(self._g(skeptic="UNKNOWN"))["decision"], "SOURCE")      # без «ПРОПУСКАЮ» партии нет
+        self.assertEqual(decide(self._g(skeptic="UNKNOWN"))["blocked_by"], ["skeptic"])
         self.assertEqual(decide(self._g(economics="ESTIMATE"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(uniqueness="SIGNAL_ONLY"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(wb_demand="UNKNOWN"))["decision"], "HOLD")
         self.assertEqual(decide(self._g(legal="FAIL"))["decision"], "REJECT")
+
+    def test_trial_batch_limit_20_percent(self):
+        from src.decision import trial_batch_ok
+        lim = {"capital_rub": 100000, "trial_batch_max_share": 0.20}
+        self.assertTrue(trial_batch_ok(20000, lim)[0])
+        self.assertFalse(trial_batch_ok(20001, lim)[0])
+        self.assertFalse(trial_batch_ok(1, {"capital_rub": None})[0])
 
     def test_current_product_cannot_skip_supplier_evidence(self):
         from src.decision import decide, load

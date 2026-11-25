@@ -16,4 +16,5 @@ gates:
   supplier:        {status: ESTIMATE, evidence: "КП YUAN EXIM 29.10 (12 шт) 306,5 ₽ без печати; премиум: 1688 ¥8,8–15 за 15–18 шт (поиск 02.11), КП нет; образца нет"}
   economics:       {status: ESTIMATE, evidence: "досье 03.11 (модель с ФФ 30, упаковка 15, эквайринг от цены покупателя): 2 690 ₽, ¥18, 1 л — прибыль 868 / 734 / 597 ₽/шт при СПП 18 / 10 / 0 % (ДРР 15, партия 300), риск 0 %; 6 мес медведь/база/бык 282 / 321 / 365 тыс. ₽; ¥ и объём — до КП оценка"}
   sample:          {status: UNKNOWN, evidence: "образец не заказан"}
+  skeptic:         {status: UNKNOWN, evidence: "агент skeptic (.claude/agents/skeptic.md) ещё не запускался; нужен вердикт ПРОПУСКАЮ до тестовой партии"}
   test_sales:      {status: UNKNOWN, evidence: "живой карточки нет"}
