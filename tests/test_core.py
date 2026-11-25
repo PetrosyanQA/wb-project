@@ -320,6 +320,14 @@ class AuditRules20261101(unittest.TestCase):
         bad = [f for f in glob.glob(".claude/commands/*.md") if re.search(r"\$\d", open(f, encoding="utf-8").read())]
         self.assertEqual(bad, [], f"$1/$2 в командах подставляются аргументами: {bad}")
 
+    def test_referenced_modules_exist(self):
+        import glob
+        import re
+        files = glob.glob(".claude/**/*.md", recursive=True) + glob.glob(".github/workflows/*.yml")   # поломка 26.11: daily.yml → src.cloud_daily
+        missing = sorted({(f, m) for f in files for m in re.findall(r"\bsrc\.(\w+)", open(f, encoding="utf-8").read())
+                          if not os.path.exists(os.path.join("src", m + ".py"))})
+        self.assertEqual(missing, [], f"команды/агенты/workflow ссылаются на несуществующие модули: {missing}")
+
 
 class LearningLoop(unittest.TestCase):
     def test_prediction_error_and_multiplier(self):
@@ -384,7 +392,7 @@ class Architecture20261102(unittest.TestCase):
         base = dict(external_demand="PASS", wb_demand="PASS", uniqueness="SUPPORTED", supplier="VERIFIED",
                     economics="VERIFIED", legal="PASS", sample="PASS", skeptic="PASS", test_sales="PASS")
         base.update(kw)
-        return {"gates": {k: {"status": v} for k, v in base.items()}}
+        return {"gates": {k: {"status": v} for k, v in base.items()}, "trial_batch_cost_rub": 10000}
 
     def test_decision_rules(self):
         from src.decision import decide
@@ -397,6 +405,15 @@ class Architecture20261102(unittest.TestCase):
         self.assertEqual(decide(self._g(uniqueness="SIGNAL_ONLY"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(wb_demand="UNKNOWN"))["decision"], "HOLD")
         self.assertEqual(decide(self._g(legal="FAIL"))["decision"], "REJECT")
+
+    def test_test_needs_trial_batch_in_limit(self):
+        from src.decision import decide
+        g = self._g(test_sales="UNKNOWN")
+        g["trial_batch_cost_rub"] = 10**9                                   # партия больше лимита limits.yaml → не TEST
+        self.assertEqual(decide(g)["decision"], "SOURCE")
+        self.assertEqual(decide(g)["blocked_by"], ["trial_batch"])
+        g.pop("trial_batch_cost_rub")                                       # сумма не задана → тоже не TEST
+        self.assertEqual(decide(g)["decision"], "SOURCE")
 
     def test_trial_batch_limit_20_percent(self):
         from src.decision import trial_batch_ok

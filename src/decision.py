@@ -11,6 +11,7 @@
   нет образца                                            → нельзя SOURCE (максимум «заказать образец»)
   нет вердикта skeptic = PASS («ПРОПУСКАЮ»)               → нельзя TEST / SCALE (партию не покупаем)
   нет тестовых продаж                                    → нельзя SCALE
+  пробная партия (trial_batch_cost_rub) вне лимита       → нельзя TEST (config/limits.yaml)
 """
 from __future__ import annotations
 
@@ -51,6 +52,9 @@ def decide(c: dict) -> dict:
         return _out(c, g, "SOURCE", "MEDIUM", ["skeptic"],
                     "запустить агента skeptic (.claude/agents/skeptic.md): нужен вердикт ПРОПУСКАЮ до тестовой партии")
     if s("test_sales") != "PASS":
+        ok, why = batch_check(c)
+        if not ok:      # TEST означает «платим пробную партию» — она обязана влезать в лимит config/limits.yaml
+            return _out(c, g, "SOURCE", "MEDIUM", ["trial_batch"], f"пробная партия не проходит лимит: {why}")
         return _out(c, g, "TEST", "MEDIUM", ["test_sales"], "тестовая партия 50–100 шт → живая карточка → 30 дней → kill_rules")
     return _out(c, g, "SCALE", "HIGH", [], "основная партия по config/launch.yaml")
 
@@ -65,6 +69,14 @@ def trial_batch_ok(batch_cost_rub: float, limits: dict | None = None) -> tuple[b
     if batch_cost_rub > cap_batch:
         return False, f"партия {batch_cost_rub:,.0f} ₽ больше лимита {cap_batch:,.0f} ₽ ({share:.0%} капитала) — уменьшить".replace(",", " ")
     return True, f"партия {batch_cost_rub:,.0f} ₽ в лимите {cap_batch:,.0f} ₽ ({share:.0%} капитала)".replace(",", " ")
+
+
+def batch_check(c: dict, limits: dict | None = None) -> tuple[bool, str]:
+    """Пробная партия текущего товара (decision_current.yaml → trial_batch_cost_rub) против лимита; нет суммы → не проходит."""
+    cost = c.get("trial_batch_cost_rub")
+    if not cost:
+        return False, "сумма пробной партии не задана (config/decision_current.yaml → trial_batch_cost_rub)"
+    return trial_batch_ok(float(cost), limits)
 
 
 def discovery_warning(c: dict, today: dt.date | None = None) -> str:
@@ -84,7 +96,7 @@ def discovery_warning(c: dict, today: dt.date | None = None) -> str:
 def _out(c, g, decision, conf, blocked, nxt) -> dict:
     return {"product": c.get("current_product"), "niche": c.get("current_niche"), "mode": c.get("mode"),
             "decision": decision, "confidence": conf, "gates": g, "blocked_by": blocked, "next_action": nxt,
-            "discovery": discovery_warning(c)}
+            "discovery": discovery_warning(c), "trial_batch": batch_check(c)[1] if c.get("trial_batch_cost_rub") else ""}
 
 
 def main() -> None:
@@ -100,6 +112,8 @@ def main() -> None:
     if d["discovery"]:
         print(d["discovery"])
     print(f"РЕШЕНИЕ: {d['decision']} (уверенность {d['confidence']})")
+    if d["trial_batch"]:
+        print(f"Пробная партия: {d['trial_batch']}")
     for k, v in d["gates"].items():
         print(f"  {k:<16} {v}")
     print(f"Блокирует: {', '.join(d['blocked_by']) or '—'}\nСледующее действие: {d['next_action']}")

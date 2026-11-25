@@ -5,6 +5,7 @@ current_product: "Набор кистей с подписями на ручка�
 discovery_until: "2026-11-09"   # [пользователь 02.11] в эту дату — решение go/no-go: новая ниша или кисти; новый поиск не начинать
 current_niche: 437
 freeze_until: "2026-12-01"
+trial_batch_cost_rub: 49000     # [оценка, PROJECT_STATE 01.11] 100 шт кистей ≈ 489 ₽/шт с фиксом 15 800 ₽; заменить суммой из КП
 
 # Статусы ворот: PASS | FAIL | HOLD | UNKNOWN | SKIPPED; уникальность: SIGNAL_ONLY | SUPPORTED | VERIFIED | REJECT;
 # экономика / поставщик: ESTIMATE | VERIFIED; evidence — где доказательство (файл, отчёт).

@@ -4,6 +4,7 @@ description: "PIPELINE — ведёт товар от ниши до карточ
 Ты управляющий цепочкой: сам работу агентов не делаешь, а решаешь, кого запускать, проверяешь итог и останавливаешься, где нужно.
 
 0. `python -m src.wb decide` + прочитай `journal.md`, `config/decision_current.yaml`, `learning/LESSONS.md`. Скажи одной строкой, на каком мы этапе.
+   Вывод содержит ⛔ (цикл поиска истёк) → агентов поиска не запускать, сразу `/reshenie`.
 1. Выбор агента (`.claude/agents/`):
    - новая ниша / область поиска → history-researcher, затем niche-analyst;
    - ниша выбрана, есть ¥ и вес → unit-economist (досье `/analiz`);
@@ -23,4 +24,4 @@ description: "PIPELINE — ведёт товар от ниши до карточ
 2. Проверить файлы памяти: `journal.md`, `learning/LESSONS.md`, `config/limits.yaml`, `config/decision_current.yaml`; недостающее создать.
 3. Запустить history-researcher и niche-analyst (`python -m src.wb screen`), найти 3 ниши; назвать область поиска и «проверено N из M».
 4. Показать итог и ждать выбора пользователя. Шаг записать в `journal.md`.
-Лимиты (капитал, пробная партия ≤ 20 %, остаток 14 дней) — только из `config/limits.yaml`.
+Лимиты (капитал, пробная партия ≤ 35 %, остаток 14 дней) — только из `config/limits.yaml`.
