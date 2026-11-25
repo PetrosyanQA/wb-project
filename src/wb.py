@@ -122,16 +122,27 @@ def collect(limit: int, d1: str, d2: str) -> None:
         print("нет очереди: сначала python -m src.wb screen")
         return
     outdir = ROOT / "data" / "raw" / "saleflow" / "v3_products500"
-    todo = [x for x in json.load(open(q, encoding="utf-8")) if not (outdir / f"{x['id']}.json").exists()][:limit]
+    out100 = ROOT / "data" / "raw" / "saleflow" / "v3_products100"           # [аудит] топ-100 — отдельно, не под именем топ-500
+    out100.mkdir(parents=True, exist_ok=True)
+    todo = [x for x in json.load(open(q, encoding="utf-8"))
+            if not (outdir / f"{x['id']}.json").exists() and not (out100 / f"{x['id']}.json").exists()][:limit]
     c = Client()
     try:
         c.guard(len(todo))
         for i, x in enumerate(todo, 1):
+            dest = outdir
             try:
                 r = c.call("wb_subject", {"subject_id": x["id"], "report": "products", "d1": d1, "d2": d2, "limit": 500})
-            except RuntimeError:
-                r = c.call("wb_subject", {"subject_id": x["id"], "report": "products", "d1": d1, "d2": d2, "limit": 100})
-            (outdir / f"{x['id']}.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+            except RuntimeError as e:
+                if "401" in str(e):                                   # токен — повтор не поможет, стоп без лишнего запроса
+                    raise
+                try:
+                    r = c.call("wb_subject", {"subject_id": x["id"], "report": "products", "d1": d1, "d2": d2, "limit": 100})
+                    dest = out100
+                except RuntimeError as e2:                            # одна ниша упала — остальные собираем
+                    print(f"  {i}/{len(todo)} {x['id']} {x['subject']}: ошибка {str(e2)[:120]}")
+                    continue
+            (dest / f"{x['id']}.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
             print(f"  {i}/{len(todo)} {x['id']} {x['subject']}: {len(r.get('data', [])) if isinstance(r, dict) else '?'} строк")
     finally:
         c.close()
@@ -164,13 +175,14 @@ def selftest() -> int:
     def step(name, fn):
         try:
             msg = fn() or "ok"
-            results.append(("PASS", name, msg))
+            results.append(("WARN" if str(msg).startswith("ВНЕШНЕЕ") else "PASS", name, msg))   # [аудит] сбой Saleflow ≠ PASS
         except Exception as e:                                 # noqa: BLE001 — показать все шаги
             results.append(("FAIL", name, str(e)[:160]))
 
     def s_config():
         from src.project_cfg import get
-        need = ["data_month", "master.rev_min", "pool.new_p50_min", "dossier.loss_max", "budgets.saleflow_reserve", "benchmark.sid"]
+        need = ["data_month", "master.rev_min", "pool.new_p25_min", "pool.min_cards", "pool.min_newcomers", "pool.econ_drr",
+                "pool.econ_spp_cap", "dossier.loss_max", "budgets.saleflow_reserve", "benchmark.sid"]
         miss = [k for k in need if get(k) is None]
         assert not miss, f"нет ключей {miss}"
         return f"data_month {get('data_month')}"
@@ -198,7 +210,7 @@ def selftest() -> int:
         with mock.patch.object(dossier, "saleflow_blocks", return_value=({}, [], "selftest: Saleflow не вызывается")),              mock.patch.object(dossier, "card_facts", return_value={}):
             r = dossier.build(1142, ["петличный микрофон"], 30, None, save=False)
         assert r["decision"] in ("HOLD", "WATCHLIST", "REJECT"), f"решение {r['decision']} выше WATCHLIST без уникальности"
-        assert r["bench_month"] > 0, "планка не посчиталась"
+        assert r["bench_month"] is not None, "планка не посчиталась"     # 0 — честный ответ: в сегменте планки нет новичков (аудит 26.11)
         return f"1142 → {r['decision']}, ≈ {r['month_est']} ₽/мес против планки {r['bench_month']}"
 
     def s_decision():
@@ -228,9 +240,10 @@ def selftest() -> int:
                      ("юнит-тесты", s_tests), ("Saleflow (внешний)", s_saleflow)):
         step(name, fn)
     for st_, name, msg in results:
-        print(f"  {'✅' if st_ == 'PASS' else '❌'} {name}: {msg}")
+        print(f"  {'✅' if st_ == 'PASS' else '⚠️' if st_ == 'WARN' else '❌'} {name}: {msg}")
     fails = sum(r[0] == "FAIL" for r in results)
-    print(f"ИТОГ: {len(results) - fails}/{len(results)} шагов PASS")
+    warns = sum(r[0] == "WARN" for r in results)
+    print(f"ИТОГ: {len(results) - fails - warns}/{len(results)} шагов PASS" + (f", {warns} внешних сбоев (данные рынка не обновляются)" if warns else ""))
     return fails
 
 

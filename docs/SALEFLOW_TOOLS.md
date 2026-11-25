@@ -19,3 +19,8 @@
 | `wbbidder_*` (clusters: CPC, CPM, ставки) | реклама нашего кабинета | после запуска — ДРР по факту |
 | `lk_wb_*` | наш кабинет через Saleflow | после запуска (дублирует WB Seller API) |
 | `wb_shelves_project` | ⚠️ меняет аккаунт MPSTATS | только с «да» пользователя |
+
+## Обновление 2026-11-26 (аудит)
+- price_segmentation, sellers, warehouses, geography, `wb_compare`, `wb_analytics` теперь вызывает `src/dossier.py` (блоки 4–7), но с 02.11 (401) ни один ответ не сохранён.
+- `wb_similar`, `wb_shelves`, `wb_seller`, `ozon_queries` есть только в `src/archive/`.
+- Не проверено: отдаёт ли `wb_subject products` все карточки ниши (а не топ-500) — нужно для доли успешных новичков.

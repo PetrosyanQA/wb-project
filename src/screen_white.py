@@ -7,9 +7,12 @@
 Цена продавца = медиана цены покупателя / (1 − СПП FBS Evirma); комиссия FBS AM — WB API; выкуп — медиана поля purchase
 карточек сегмента (≥ 5 карточек), иначе по нише, иначе 80 % [допущение] — до 2026-10-27 стояло 80 % по умолчанию (ошибка: сумки 51–55 %).
 Себестоимость белого ввоза = 1,446 × ¥ × 13,29 + $1,5/кг + 15 800 ₽ / партия (КП YUAN EXIM 22.10.2026).
-¥max — потолок цены в Китае, при котором маржа ≥ 18 % и ROI ≥ 60 % при ДРР 8 % (обычная работа).
-¥ оценка = china_pct % от цены покупателя [допущение: по 1688 для 7 ниш ¥ = 8–19 % цены WB, медиана ≈ 11 %].
-Прибыль/мес = прибыль/шт при ¥ оценке и ДРР 8 % × продажи новичка P50 × зимний коэффициент (дек–фев / июль).
+Цикл 26.11 (аудит R5/R7/R8/R10): цена продавца — при СПП ≤ pool.econ_spp_cap (18 %, наш кабинет не измерен), ДРР = pool.econ_drr
+(15 %, старт новичка), продажи новичка — квантиль pool.newcomer_quantile (P25: в топ-500 видны только выжившие), зима ≤ pool.winter_cap.
+¥max — потолок цены в Китае, при котором маржа ≥ 18 % и ROI ≥ 60 % при этом ДРР.
+¥ оценка = china_pct % от цены покупателя [допущение: по 1688 для 7 ниш ¥ = 8–19 % цены WB, медиана ≈ 11 %]; для электроники и техники
+(pool.unreliable_yuan_words) оценка врёт (геймпады ¥48, принтеры ¥249) → yuan_unreliable: без реального ¥ сегмент не КАНДИДАТ.
+Прибыль/мес (month_est) = прибыль/шт × продажи новичка P25 × зимний коэффициент (если известен); margin_spp0 — маржа при СПП 0 %.
 Фильтр: зимний спрос ≥ 60 % июля (сезон известен для 241 ниши), первая партия ≥ 80 шт на 100 000 ₽.
 """
 from __future__ import annotations
@@ -90,7 +93,8 @@ def econ(seller, yuan, vol, kg, com, buyout, drr, batch, buyer=None):
                           ad_share_of_revenue_pct=drr, commission_pct=com, tax_rate_pct=10)
 
 
-def max_yuan(seller, vol, kg, com, buyout, batch, drr=8):
+def max_yuan(seller, vol, kg, com, buyout, batch, drr=None):
+    drr = P("pool.econ_drr") if drr is None else drr
     T = CFG["targets"]                  # пороги из config/unit_economics.yaml (было 18 / 60 в коде)
     ok = lambda y: (lambda e: e["net_margin_pct"] >= T["min_net_margin_pct"] and e["roi_on_goods_pct"] >= T["min_roi_on_cost_pct"])(econ(seller, y, vol, kg, com, buyout, drr, batch))
     if not ok(0):
@@ -109,8 +113,19 @@ def load(sid):
     return rows
 
 
+def quantile(xs, q):
+    """Квантиль по отсортированному списку (P25 = q 0.25); пусто → 0."""
+    return xs[min(len(xs) - 1, int(len(xs) * q))] if xs else 0
+
+
+def yuan_unreliable(subj, flags) -> bool:
+    s = f"{subj or ''} {flags or ''}".lower()
+    return any(w in s for w in P("pool.unreliable_yuan_words"))
+
+
 def run(ids, batch, china_pct):
     out = []
+    drr, cap, q = P("pool.econ_drr"), P("pool.econ_spp_cap"), P("pool.newcomer_quantile")
     for sid in ids:
         rows = load(sid)
         if not rows:
@@ -132,9 +147,11 @@ def run(ids, batch, china_pct):
             vols = [r["package_length"] * r["package_width"] * r["package_height"] / 1000 for r in seg
                     if r.get("package_length") and r.get("package_width") and r.get("package_height")]
             buyer = st.median(r["price"] for r in seg)
-            seller, spp = seller_for(sid, buyer)
-            if seller is None or com is None:
+            seller_comp, spp = seller_for(sid, buyer)                          # как ставят цену конкуренты (их СПП, Evirma)
+            if seller_comp is None or com is None:
                 continue
+            spp_used = min(spp, cap)                                              # [R7] наша СПП не измерена → не выше 18 %
+            seller = round(buyer / (1 - spp_used / 100))
             vol_assumed = len(vols) < 3                                        # в новых выгрузках Saleflow габаритов часто нет
             vol = st.median(vols) if not vol_assumed else VOL_ASSUMED          # [допущение] → проверить по карточкам WB (wb_cdn_card)
             pur = [r["purchase"] for r in seg if r.get("purchase")]                # реальный выкуп карточек сегмента (Saleflow)
@@ -142,19 +159,22 @@ def run(ids, batch, china_pct):
             kg = (NC.get(sid) or {}).get("kg") or max(0.1, 0.22 * vol)
             ymax = max_yuan(seller, vol, kg, com, buyout, batch)
             yest = buyer * china_pct / 100 / CNY
-            e8 = econ(seller, yest, vol, kg, com, buyout, 8, batch, buyer)
-            e15 = econ(seller, yest, vol, kg, com, buyout, 15, batch, buyer)
+            e = econ(seller, yest, vol, kg, com, buyout, drr, batch, buyer)
+            e0 = econ(buyer, yest, vol, kg, com, buyout, drr, batch, buyer)      # СПП 0 %: цена продавца = цена покупателя
             p50 = st.median(newp) if newp else 0
+            pq = quantile(newp, q)
             wf = winter_factor(sid)
+            wfc = min(wf, P("pool.winter_cap")) if wf else None
             unit_cost = landed(yest, kg, batch)
             out.append(dict(id=sid, subj=REQ.get(sid, {}).get("subject"), band=f"{lo}-{hi}", cards=len(seg), sales=sales,
-                            new=len(newp), new_p25=newp[len(newp) // 4] if newp else 0, new_p50=p50,
+                            new=len(newp), new_p25=quantile(newp, 0.25), new_p50=p50, new_q=pq,
                             top1=round(bysel.most_common(1)[0][1] / sales * 100), top6=round(sum(v for _, v in bysel.most_common(6)) / sales * 100), sellers=len(bysel), vol=round(vol, 2),
-                            buyer=round(buyer), seller=seller, spp=spp, com=com, buyout=buyout,
+                            buyer=round(buyer), seller=seller, seller_comp=seller_comp, spp=spp, spp_used=spp_used, com=com, buyout=buyout,
                             ymax=ymax, ymax_pct=round(ymax * CNY / buyer * 100, 1), yest=round(yest, 1),
-                            profit8=round(e8["net_profit"]), margin8=e8["net_margin_pct"], margin15=e15["net_margin_pct"],
-                            month8=round(e8["net_profit"] * p50), winter=wf,
-                            month8_winter=round(e8["net_profit"] * p50 * wf) if wf else None,
+                            profit=round(e["net_profit"]), margin15=e["net_margin_pct"], margin_spp0=e0["net_margin_pct"], drr=drr,
+                            month_est=round(e["net_profit"] * pq), winter=wf,
+                            month_est_winter=round(e["net_profit"] * pq * wfc) if wf else None,
+                            yuan_unreliable=yuan_unreliable(REQ.get(sid, {}).get("subject"), REQ.get(sid, {}).get("flags")),
                             unit_cost=round(unit_cost), batch_units=int(BUDGET_GOODS // unit_cost), kg=kg, dropped=rep["dropped_pct"],
                             verdict=REQ.get(sid, {}).get("verdict", "")[:2], flags=REQ.get(sid, {}).get("flags"), vol_assumed=vol_assumed))
     return out
@@ -179,16 +199,16 @@ def main():
     out = f"data/processed/screen_white_{dt.date.today()}{'_all' if a.all else ''}.json"
     json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False)
     season_ok = lambda r: (r["winter"] or 0) >= P("pool.winter_min") or (a.all and r["winter"] is None)   # noqa: E731
-    good = [r for r in res if r["ymax_pct"] >= a.china_pct * P("pool.ymax_ratio") and r["new_p50"] >= P("pool.new_p50_min")
+    good = [r for r in res if r["ymax_pct"] >= a.china_pct * P("pool.ymax_ratio") and r["new_q"] >= P("pool.new_p25_min")
             and r["top1"] <= P("pool.top1_max") and season_ok(r) and r["batch_units"] >= P("pool.batch_min_units")]
-    good.sort(key=lambda r: -(r["month8_winter"] if r["month8_winter"] is not None else r["month8"]))
-    print(f"ниш {len(ok)}, сегментов {len(res)}; проходят (¥max ≥ {a.china_pct * 1.3:.0f} % цены, новичок P50 ≥ 30, топ-1 ≤ 35 %, "
+    good.sort(key=lambda r: -(r["month_est_winter"] if r["month_est_winter"] is not None else r["month_est"]))
+    print(f"ниш {len(ok)}, сегментов {len(res)}; проходят (¥max ≥ {a.china_pct * 1.3:.0f} % цены, новичок P25 ≥ {P('pool.new_p25_min')}, топ-1 ≤ 35 %, "
           f"зимний спрос ≥ 60 % июля{' или сезон неизвестен' if a.all else ''}, партия ≥ 80 шт на {BUDGET_GOODS} ₽): {len(good)} → {out}")
     for r in good[:a.top]:
-        month = f"{r['month8_winter']:>8} ₽/мес зимой" if r["month8_winter"] is not None else f"{r['month8']:>8} ₽/мес июль, сезон ?"
-        print(f"{r['id']:>5} {str(r['subj'])[:26]:<26} {r['band']:>9} {r['buyer']:>5}₽ СПП{r['spp']:>3} ком{r['com']:>5} выкуп{r['buyout']:>3} "
-              f"¥max{r['ymax']:>6} ({r['ymax_pct']:>4}%) маржа8 {r['margin8']:>5}% маржа15 {r['margin15']:>5}% "
-              f"новичок P50 {r['new_p50']:>5} топ1 {r['top1']:>2}% зима×{r['winter']} партия {r['batch_units']} шт → {month} {r['verdict']} {r['flags'] or ''}")
+        month = f"{r['month_est_winter']:>8} ₽/мес зимой" if r["month_est_winter"] is not None else f"{r['month_est']:>8} ₽/мес июль, сезон ?"
+        print(f"{r['id']:>5} {str(r['subj'])[:26]:<26} {r['band']:>9} {r['buyer']:>5}₽ СПП{r['spp']:>3}→{r['spp_used']} ком{r['com']:>5} выкуп{r['buyout']:>3} "
+              f"¥max{r['ymax']:>6} ({r['ymax_pct']:>4}%) маржа{r['drr']} {r['margin15']:>5}% СПП0 {r['margin_spp0']:>5}% "
+              f"новичок P25 {r['new_q']:>5} топ1 {r['top1']:>2}% зима×{r['winter']} партия {r['batch_units']} шт → {month} {r['verdict']} {r['flags'] or ''}")
 
 
 if __name__ == "__main__":

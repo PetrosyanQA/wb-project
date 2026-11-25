@@ -80,19 +80,19 @@ def classify(m: dict, traps: list[str], margin15: float | None) -> tuple[str, li
     return ("ХОРОШАЯ" if not miss else "ПОГРАНИЧНАЯ" if len(miss) == 1 else "СЛАБАЯ"), miss
 
 
-def econ15(sid: int, buyer: float, sw) -> tuple[float | None, int | None, bool]:
+def econ15(sid: int, buyer: float, sw, buyout: float | None = None) -> tuple[float | None, int | None, bool]:
     com = sw.COM.get(sid)
     if not com or not buyer:
         return None, None, False
-    seller, spp = sw.seller_for(sid, buyer)
-    spp_assumed = seller is None
-    if spp_assumed:
-        spp, seller = DEFAULT_SPP, round(buyer / (1 - DEFAULT_SPP / 100))
+    _, spp = sw.seller_for(sid, buyer)
+    spp_assumed = spp is None
+    spp = DEFAULT_SPP if spp_assumed else min(spp, P("pool.econ_spp_cap"))     # [R7] наша СПП не измерена → не выше 18 %
+    seller = round(buyer / (1 - spp / 100))
     nc = sw.NC.get(sid) or {}
     vol = nc.get("vol") or VOL_ASSUMED
     kg = nc.get("kg") or max(0.1, 0.22 * vol)
-    buyout = 80
-    e = sw.econ(seller, buyer * 0.11 / sw.CNY, vol, kg, com, buyout, 15, 300)
+    buyout = buyout or 80                                   # [R13] реальный выкуп ниши (Saleflow); 80 — только если его нет
+    e = sw.econ(seller, buyer * P("pool.china_pct") / 100 / sw.CNY, vol, kg, com, buyout, P("pool.econ_drr"), 300)
     return e["net_margin_pct"], spp, spp_assumed
 
 
@@ -118,7 +118,7 @@ def main() -> None:
         subj = q.get("subject") or r["name"].split(" / ")[-1]
         tr = tags({"subj": subj, "vol_assumed": True, "vol": 0}) + extra_traps(subj, root, q.get("flags"))
         tr = list(dict.fromkeys(tr))
-        margin15, spp, spp_assumed = econ15(sid, m["price"], sw) if m["price"] and m["price"] >= TH["price_premium"] else (None, None, False)
+        margin15, spp, spp_assumed = econ15(sid, m["price"], sw, m["buyout"]) if m["price"] and m["price"] >= TH["price_premium"] else (None, None, False)
         status, why = classify(m, tr, margin15)
         has_products = bool(products(sid, P("data_month"))[0] or [])
         p = pool.get(sid)
@@ -138,7 +138,7 @@ def main() -> None:
                     "docs": (q.get("verdict") or "")[:2], "flags": q.get("flags"), "has_products": has_products,
                     "pool": p["status"] if p else None, "todo": todo})
     order = {"ХОРОШАЯ": 0, "ПОГРАНИЧНАЯ": 1, "СЛАБАЯ": 2, "ЛОВУШКА": 3}
-    out.sort(key=lambda x: (order[x["status"]], -x["rev_mln"]))
+    out.sort(key=lambda x: (order[x["status"]], -(x["per_seller"] or 0)))   # [R12] не по размеру ниши: продажи на продавца
     today = dt.date.today()
     json.dump(out, open(ROOT / f"data/processed/niche_master_{today}.json", "w", encoding="utf-8"), ensure_ascii=False)
     queue = [x for x in out if x["status"] in ("ХОРОШАЯ", "ПОГРАНИЧНАЯ") and not x["has_products"]]

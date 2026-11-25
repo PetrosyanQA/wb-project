@@ -60,7 +60,10 @@ def best_segment(sid: int, band: str | None = None) -> dict | None:
         segs = [r for r in segs if r["band"] == band] or segs
     if not segs:
         return None
-    return max(segs, key=lambda r: (r["month8_winter"] if r["month8_winter"] is not None else r["month8"]))
+    from src.niche_pool import STATUSES, tags
+    from src.score import assess
+    rank = lambda r: (lambda a: (STATUSES.index(a["status"]), -a["score"]))(assess(r, tags(r)))   # noqa: E731 — как в копилке
+    return min(segs, key=rank)
 
 
 def yuan_from_1688(sid: int, kw: list[str] | None = None, offer: int | None = None) -> tuple[float | None, float | None, str]:
@@ -203,7 +206,7 @@ def economics(seg: dict, buyer: float, yuan: float, sid: int, facts: dict | None
                 marg[(spp, y, batch)] = e15["net_margin_pct"]
                 L.append(f"| {spp} % | {y} | {batch} | {e8['net_profit']:.0f} ₽ ({e8['net_margin_pct']} %) | "
                          f"{e15['net_profit']:.0f} ₽ ({e15['net_margin_pct']} %) |")
-    L.append(f"Потолок ¥ (маржа ≥ 18 %, ДРР 8 %, партия 300): {sw.max_yuan(round(buyer / 0.82), vol, kg, com, buyout, 300)}")
+    L.append(f"Потолок ¥ (маржа ≥ 18 %, ДРР {P('pool.econ_drr')} %, СПП 18 %, партия 300): {sw.max_yuan(round(buyer / 0.82), vol, kg, com, buyout, 300)}")
     y = round(yuan, 1)
     return L, {"com": com, "vol": vol, "kg": kg, "buyout": buyout, "profit15_spp18_300": res.get((18, y, 300)),
                "margin_spp18": marg.get((18, y, 300)), "margin_spp0": marg.get((0, y, 300))}
@@ -312,8 +315,8 @@ def benchmark() -> dict:
     if seg is None:
         seg = best_segment(b["sid"], (load_row("data/processed/niche_pool_*.json", b["sid"]) or {}).get("band"))
     _, e = economics(seg, b["price"], b["yuan"], b["sid"], {"vol": b.get("vol_l"), "kg": b.get("kg") or round(max(0.1, 0.22 * b["vol_l"]), 2), "vol_src": "допущение до КП (config)"} if b.get("vol_l") else None)
-    month = round((e.get("profit15_spp18_300") or 0) * ((seg or {}).get("new_p50") or 0))
-    return {"name": b["name"], "month": month, "p50": (seg or {}).get("new_p50"), "profit": e.get("profit15_spp18_300")}
+    month = round((e.get("profit15_spp18_300") or 0) * ((seg or {}).get("new_q") or 0))       # тот же P25, что у кандидатов
+    return {"name": b["name"], "month": month, "p25": (seg or {}).get("new_q"), "profit": e.get("profit15_spp18_300")}
 
 
 def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float | None, yuan_kw: list[str] | None = None,
@@ -344,9 +347,16 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
         L += [f"✅ {seg['band']} ₽: медиана {seg['buyer']} ₽, карточек {seg['cards']}, продаж {seg['sales']}/мес, новичков {seg['new']} "
               f"(P25/P50 {seg['new_p25']}/{seg['new_p50']} шт/мес), топ-1 {seg['top1']} %, топ-6 {seg['top6']} %, продавцов {seg['sellers']}; "
               f"статус копилки: {(pool or {}).get('status', '—')}."]
-        if seg["new"] < 5 or seg["cards"] < 15:
-            L.append(f"⚠️ Малая выборка: {seg['cards']} карточек, {seg['new']} новичков — P50 новичка и доля топ-6 ненадёжны; "
-                     f"проверить свежим месяцем (fbs-check) или по полному топ-500.")
+        from src.niche_pool import tags
+        from src.score import assess
+        qa = assess(seg, tags(seg))
+        L.append(f"Достоверность **{qa['grade']}**, статус оценки **{qa['status']}**"
+                 + (f"; понижено: {'; '.join(qa['grade_why'])}" if qa["grade_why"] else "") + ".")
+        if qa["labels"]:
+            L.append("Метки рынка: " + "; ".join(f"**{k}** — {v}" for k, v in qa["labels"]) + ".")
+        if qa["grade"] == "D":
+            L.append(f"⚠️ Малая выборка: {seg['cards']} карточек, {seg['new']} новичков — продажи новичка и доля топ-6 ненадёжны, "
+                     f"вывод СЛАБЫЙ; проверить свежим месяцем (fbs-check) или по полному топ-500.")
         L.append("")
         src_ok.append("сегменты (товары за июль)")
         ev.append(("2 сегмент", f"screen_white_*_all (Saleflow products {MONTH})", "факт (рынок, предварительно)"))
@@ -475,7 +485,8 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
         from src.monte_carlo import simulate
         from src.screen_white import seller_for
         _, spp_ev = seller_for(sid, buyer)
-        mc = simulate(buyer, spp_ev if spp_ev is not None else 18, yuan, econ["kg"], econ["vol"], econ["com"], econ["buyout"], batch=300)
+        spp_mc = min(spp_ev, P("pool.econ_spp_cap")) if spp_ev is not None else P("pool.econ_spp_cap")   # [R7] как в воротах: наша СПП ≤ 18
+        mc = simulate(buyer, spp_mc, yuan, econ["kg"], econ["vol"], econ["com"], econ["buyout"], batch=300)
         L += [f"✅ риск убытка {mc['loss_pct']} %; прибыль/шт P10/P50/P90 {mc['p10']}/{mc['p50']}/{mc['p90']} ₽; маржа P50 {mc['m50']} %.", ""]
     L += ["## 14b. Деньги на 6 месяцев: медведь / база / бык (бюджет и разгон — config/project.yaml → launch, допущения)", ""]
     sc = cash_scenarios(sid, seg, econ, buyer, yuan) if (seg and econ) else []
@@ -495,8 +506,12 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
     else:
         L += ["— мало новичков в сегменте или нет экономики", ""]
     # 15 решение
-    p50 = (seg or {}).get("new_p50") or 0
-    month = round((econ.get("profit15_spp18_300") or 0) * p50) if econ else 0
+    p25 = (seg or {}).get("new_q") or 0                              # [R5] P25 новичка: в топ-500 видны только выжившие
+    month = round((econ.get("profit15_spp18_300") or 0) * p25) if econ else 0
+    from src.score import assess
+    from src.niche_pool import tags
+    qa = assess(seg, tags(seg)) if seg else {"grade": "D", "status": "МАЛО ДАННЫХ", "labels": [], "grade_why": ["нет сегмента"], "growth": None}
+    yuan_guess_bad = ytag.startswith("⚠️ оценка") and bool((seg or {}).get("yuan_unreliable"))   # техника: ¥ = 11 % цены не годится
     from src.decision import decide
     text = " ".join(str(x) for x in (subj, (master or {}).get("flags"), " ".join(queries))).lower()
     legal_fail = any(b in text for b in P("banned_words")) or bool(facts.get("cards") and facts.get("magnet", 0) >= max(2, facts["cards"] // 2))
@@ -505,13 +520,16 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
                   + (f"; ЧЗ у {facts['kiz']} из {facts['cards']} карточек" if facts.get("kiz") else ""))
     econ_ok = bool(econ and mc and mc["loss_pct"] <= P("dossier.loss_max")
                    and (econ.get("margin_spp18") if econ.get("margin_spp18") is not None else -99) >= P("dossier.margin_spp18_min")
-                   and (econ.get("margin_spp0") if econ.get("margin_spp0") is not None else -99) > P("dossier.margin_spp0_min"))
+                   and (econ.get("margin_spp0") if econ.get("margin_spp0") is not None else -99) > P("dossier.margin_spp0_min")
+                   and not yuan_guess_bad)
     uniq = "SUPPORTED" if "UNIQUE" in radar_verdicts else ("REJECT" if radar_verdicts and all(v == "CROWDED" for v in radar_verdicts) else "UNKNOWN")
     gates = {"external_demand": {"status": "PASS" if hits else "UNKNOWN"},
-             "wb_demand": {"status": "PASS" if p50 >= P("pool.new_p50_min") else "UNKNOWN"},
+             "wb_demand": {"status": "PASS" if p25 >= P("pool.new_p25_min") and qa["grade"] != "D" else "UNKNOWN"},
              "uniqueness": {"status": uniq}, "supplier": {"status": "ESTIMATE"},
-             "economics": {"status": "ESTIMATE" if econ_ok else ("FAIL" if mc else "UNKNOWN")},
-             "legal": {"status": "FAIL" if legal_fail else "PASS"}, "sample": {"status": "UNKNOWN"}, "test_sales": {"status": "UNKNOWN"}}
+             "economics": {"status": "ESTIMATE" if econ_ok else ("UNKNOWN" if yuan_guess_bad or not mc else "FAIL")},
+             "legal": {"status": "FAIL" if legal_fail else "PASS"},
+             "competition": {"status": "FAIL" if any(k == "МОНОПОЛИЯ" for k, _ in qa["labels"]) else ("UNKNOWN" if qa["grade"] == "D" else "PASS")},
+             "sample": {"status": "UNKNOWN"}, "test_sales": {"status": "UNKNOWN"}}
     d = decide({"current_product": subj, "current_niche": sid, "mode": "DISCOVERY", "gates": gates})
     bench = benchmark()
     m18 = econ.get("margin_spp18") if econ else "—"
@@ -521,12 +539,19 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
           "Ворота: " + "; ".join(f"{k} {v['status']}" for k, v in gates.items()) + f". Документы: {legal_note}.",
           f"Экономика: маржа при СПП 18 % {m18} %, при СПП 0 % {m0} % (порог {P('dossier.margin_spp18_min')} / > {P('dossier.margin_spp0_min')}), "
           f"риск {(mc or {}).get('loss_pct', '—')} % (порог {P('dossier.loss_max')}).",
-          f"Прибыль новичка ≈ {fmt(month)} ₽/мес (прибыль/шт при СПП 18 %, ДРР 15 %, партия 300 × P50 новичка {p50}) "
-          f"против планки {bench['name']} ≈ {fmt(bench['month'])} ₽/мес (тот же расчёт) — [оценка].", "",
+          (f"⚠️ ¥ — оценка 11 % цены для техники: экономика не считается доказанной (нужен ¥ с 1688 / КП). " if yuan_guess_bad else "")
+          + f"Достоверность данных {qa['grade']} ({'; '.join(qa['grade_why']) or 'без замечаний'}). "
+          f"Прибыль новичка ≈ {fmt(month)} ₽/мес (прибыль/шт при СПП 18 %, ДРР 15 %, партия 300 × P25 новичка {p25}) "
+          f"против планки {bench['name']} ≈ {fmt(bench['month'])} ₽/мес (тот же расчёт) — [оценка]"
+          + (" ⚠️ у планки в её ценовом сегменте нет новичков (P25 = 0): сравнение с ней ничего не доказывает." if not bench["month"] else "") + ".", "",
           "## Источники", "", "Использовано: " + "; ".join(src_ok), "", "Недоступно / не запущено: " + ("; ".join(src_no) or "—"), "",
           "### Происхождение цифр", "", "| Блок | Источник | Метка |", "|---|---|---|"] + [f"| {a} | {b} | {c} |" for a, b, c in ev] + ["",
           "Следующий шаг: " + ("новый токен Saleflow → повторить досье (блоки 4–7)" if err else d["next_action"])]
     out = {"sid": sid, "subject": subj, "decision": d["decision"], "month_est": month, "bench_month": bench["month"],
+           "data_month": MONTH, "grade": qa["grade"], "grade_why": qa["grade_why"], "score_status": qa["status"],
+           "labels": [{"label": k, "fact": v} for k, v in qa["labels"]], "growth": qa["growth"], "gates": gates,
+           "blocked_by": d["blocked_by"], "segment": {k: (seg or {}).get(k) for k in ("band", "cards", "new", "new_q", "new_p50", "top1", "top6",
+                                                                                       "sellers", "buyer", "spp", "spp_used", "buyout", "vol", "vol_assumed")},
            "legal": gates["legal"]["status"], "margin_spp18": econ.get("margin_spp18") if econ else None, "loss_pct": (mc or {}).get("loss_pct"),
            "uniqueness": uniq, "yuan": yuan, "yuan_src": "оценка" if ytag.startswith("⚠️ оценка") else ("1688 без фильтра" if ytag.startswith("⚠️") else "1688/КП"), "buyer": buyer, "docs": (master or {}).get("docs"), "saleflow_error": err,
            "sources_ok": src_ok, "sources_missing": src_no, "evidence": [{"block": a, "source": b, "label": c} for a, b, c in ev],
@@ -540,14 +565,16 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
 
 def batch(top: int) -> None:
     f = latest("data/processed/niche_pool_*.json")
-    cands = [p for p in json.load(open(f, encoding="utf-8")) if p["status"] == "КАНДИДАТ"][:top] if f else []
+    pool = json.load(open(f, encoding="utf-8")) if f else []
+    cands = ([p for p in pool if p["status"] == "КАНДИДАТ"] + [p for p in pool if p["status"] in ("ПРОВЕРИТЬ", "ПРОВЕРИТЬ ¥")])[:top]
     print(f"досье для {len(cands)} кандидатов (≤ {SF_BUDGET * len(cands)} запросов Saleflow)")
     res = [build(p["id"], [], None, None) for p in cands]
     today = dt.date.today()
-    L = [f"# Сводка досье — {today}", "", "| id | Ниша | Решение | Прибыль/мес (оценка) | Риск убытка | ¥ (источник) | Уникальность | Документы | Saleflow |",
-         "|---:|---|---|---:|---:|---|---|---|---|"]
-    for r in sorted(res, key=lambda x: -x["month_est"]):
-        L.append(f"| {r['sid']} | {r['subject']} | {r['decision']} | {fmt(r['month_est'])} ₽ | {r['loss_pct'] if r['loss_pct'] is not None else '—'} % | "
+    L = [f"# Сводка досье — {today}", "", "| id | Ниша | Решение | Дост. | Прибыль/мес (оценка) | Риск убытка | ¥ (источник) | Уникальность | Документы | Saleflow |",
+         "|---:|---|---|---|---:|---:|---|---|---|---|"]
+    rank = {"SCALE": 0, "TEST": 1, "SOURCE": 2, "WATCHLIST": 3, "HOLD": 4, "REJECT": 5}
+    for r in sorted(res, key=lambda x: (rank.get(x["decision"], 9), x["grade"], -x["month_est"])):   # не «самое большое число» первым
+        L.append(f"| {r['sid']} | {r['subject']} | {r['decision']} | {r['grade']} | {fmt(r['month_est'])} ₽ | {r['loss_pct'] if r['loss_pct'] is not None else '—'} % | "
                  f"{r['yuan']} ({r['yuan_src']}) | {r['uniqueness']} | {r['docs'] or '—'} | {'✅' if not r['saleflow_error'] else '— ' + r['saleflow_error'][:40]} |")
     bench = benchmark()
     L += ["", "Где ¥ — «оценка», прибыль и риск завышены (особенно электроника): сначала цена на 1688 (Bright Data, 1 кредит).",

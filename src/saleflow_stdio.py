@@ -166,8 +166,11 @@ def main() -> None:
                     args = {"subject_id": int(sid), "report": "products", "d1": a.d1, "d2": a.d2}
                     try:
                         res = c.call("wb_subject", {**args, "limit": 500})
-                    except RuntimeError:
+                    except RuntimeError as e:
+                        if "401" in str(e):
+                            raise
                         res = c.call("wb_subject", {**args, "limit": 100})   # limit 500 у Saleflow иногда падает (18.10)
+                        f = f[:-5] + "_top100.json"                          # [аудит] не выдавать топ-100 за топ-500
                     json.dump(res, open(f, "w", encoding="utf-8"), ensure_ascii=False)
                     print(f"{sid}: {len(res.get('data', [])) if isinstance(res, dict) else '?'} строк → {f}")
                 except Exception as e:                      # noqa: BLE001 — продолжаем остальные ниши

@@ -5,6 +5,7 @@
 
 Правила (решение не может обогнать доказательства):
   юридический FAIL или любой FAIL / уникальность REJECT → REJECT
+  конкуренция FAIL (монополия сегмента, src/score.py)    → REJECT; ворота необязательные: нет → не блокирует
   UNKNOWN по спросу, уникальности, поставщику, экономике → HOLD
   экономика / поставщик ESTIMATE                         → WATCHLIST (можно запросить КП и образец, нельзя платить партию)
   уникальность SIGNAL_ONLY                               → WATCHLIST
@@ -36,8 +37,9 @@ def decide(c: dict) -> dict:
     g = {k: (v or {}).get("status", "UNKNOWN") for k, v in (c.get("gates") or {}).items()}
     s = lambda k: g.get(k, "UNKNOWN")                                          # noqa: E731
     blocked, nxt = [], ""
-    if s("legal") == "FAIL" or s("uniqueness") == "REJECT" or any(s(k) == "FAIL" for k in CORE):
-        return _out(c, g, "REJECT", "HIGH", [k for k in CORE if s(k) in ("FAIL", "REJECT")], "товар закрываем, следующий из копилки")
+    if s("legal") == "FAIL" or s("uniqueness") == "REJECT" or any(s(k) == "FAIL" for k in CORE + ("competition",)):
+        return _out(c, g, "REJECT", "HIGH", [k for k in CORE + ("competition",) if s(k) in ("FAIL", "REJECT")],
+                    "товар закрываем, следующий из копилки")
     blocked = [k for k in CORE if s(k) in ("UNKNOWN", "HOLD")]
     if blocked:
         return _out(c, g, "HOLD", "LOW", blocked, f"добыть данные: {', '.join(blocked)}")

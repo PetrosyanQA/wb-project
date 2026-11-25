@@ -52,17 +52,21 @@ PRODUCT_DIRS = {
 INCOMPLETE = {"2026-10": "⚠️ октябрь 2026: данные Saleflow неполные (FBS, продажи ≈ 0,61× к прошлому году) — для роста и продаж не использовать"}
 
 
-def products(niche: int, month: str = "2026-07") -> tuple[list | None, dict]:
-    """→ (строки карточек ниши, meta {path, month, warning}). month: "2026-07" (по умолчанию, надёжный) или "2026-10".
-    Для другого месяца (или если в папках нет) — самый свежий products500 из каталога с пометкой месяца."""
+def products(niche: int, month: str = "2026-07", any_month: bool = False) -> tuple[list | None, dict]:
+    """→ (строки карточек ниши, meta {path, month, limit, warning}). month: "2026-07" (по умолчанию, надёжный) или "2026-10".
+    [аудит R15] Другой месяц НЕ подставляется молча: нет файла за month → (None, «нет данных»). any_month=True — только для
+    ручного просмотра: самый свежий products500 из каталога с month "?" (в сравнение ниш такие данные не идут).
+    limit — 500 / 100 по папке (топ-100 и топ-500 не смешивать: доли и P25 считаются на разной выборке)."""
     for d in PRODUCT_DIRS.get(month, []):
         path = os.path.join(d, f"{niche}.json")
         if os.path.exists(path):
-            return rows_of(path), {"path": path, "month": month, "warning": INCOMPLETE.get(month)}
-    path = latest(niche, "products500")
-    if path:
-        return rows_of(path), {"path": path, "month": "?", "warning": "месяц выгрузки не проверен — смотрите путь"}
-    return None, {"path": None, "month": month, "warning": "нет данных"}
+            return rows_of(path), {"path": path, "month": month, "limit": 100 if "products100" in d else 500,
+                                   "warning": INCOMPLETE.get(month)}
+    if any_month:
+        path = latest(niche, "products500")
+        if path:
+            return rows_of(path), {"path": path, "month": "?", "limit": None, "warning": "месяц выгрузки не проверен — смотрите путь"}
+    return None, {"path": None, "month": month, "limit": None, "warning": "нет данных"}
 
 
 def rows(path: str) -> list:

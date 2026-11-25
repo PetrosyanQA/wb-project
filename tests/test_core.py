@@ -429,10 +429,15 @@ class Architecture20261102(unittest.TestCase):
     def test_monte_carlo_reproducible_and_config_driven(self):
         from src.monte_carlo import load_ranges, simulate
         R = load_ranges()
-        self.assertEqual(set(R), {"price", "spp", "yuan", "freight", "buyout", "drr"})
+        self.assertEqual(set(R), {"price", "spp", "yuan", "freight", "buyout", "drr", "sell_through", "unsold_recovery"})
         a = simulate(1390, 18, 10, 0.3, 1, 26, 83, 300, runs=300, seed=7, ranges=R)
         b = simulate(1390, 18, 10, 0.3, 1, 26, 83, 300, runs=300, seed=7, ranges=R)
         self.assertEqual(a, b)
+        # [аудит 26.11, R14] спрос входит в риск: с непроданным остатком риск на партию не ниже риска на штуку
+        self.assertGreaterEqual(a["loss_pct"], a["unit_loss_pct"])
+        no_demand = {k: v for k, v in R.items() if k not in ("sell_through", "unsold_recovery")}
+        nd = simulate(1390, 18, 10, 0.3, 1, 26, 83, 300, runs=300, seed=7, ranges=no_demand)
+        self.assertEqual(nd["loss_pct"], nd["unit_loss_pct"])                 # без фактора спроса — прежняя модель
 
     def test_calibration_needs_five_facts_and_resists_outlier(self):
         import tempfile
