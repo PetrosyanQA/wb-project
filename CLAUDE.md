@@ -104,12 +104,14 @@
 | 5 | `python -m src.wb coverage` | 0 | 100 % → шаг 6; иначе ответ пользователю только «проверено N из M, осталось X дн.» |
 | 6 | `python -m src.wb screen` (screen_white → niche_pool → niche_all, оценка `src.score` по всем) | 0 | полный рейтинг по `score` |
 | 7 | топ-10 по `score` → `src.wb analyze <ниша>` (живая выдача, ¥ 1688, жалобы) → `skeptic` → `verifier` → `/reshenie` | ≈ 10 на нишу | одно решение `ՈՐՈՇՈՒՄ` |
+| 8 | агент `excel-reporter` (`python -m src.wb excel`): Excel по ВСЕМ нишам → проверка `--check` → Google Drive `wb/wb.xlsx` | 0 | пользователь смотрит сезон, продажи по месяцам, монополию, документы, статус |
 Сбор не повторяет скачанное (дозапуск = продолжение). 401 → стоп и сказать перевыпустить токен; 3 сбоя подряд → стоп.
 
 ## Команды
 Всегда через venv: `.venv/Scripts/python.exe -m src.<модуль>` (нет venv — сказать запустить `setup.bat`).
 ```bash
 python -m src.wb status            # все источники, лимиты, свежесть, текущее решение
+python -m src.wb excel             # Excel по всем нишам → reports/WB_*.xlsx и Google Drive (wb.xlsx); --check (проверка по сырым файлам), --query, --columns
 python -m src.wb coverage          # проверено N из M ниш — без 100 % новую нишу не называем (0 запросов)
 python -m src.wb fbs-check         # полный ли прошлый месяц: тот же месяц год к году, 5 ниш (10 запросов)
 python -m src.wb collect --subjects   # снимок всех предметов на конец data_month (≈ 16 запросов)

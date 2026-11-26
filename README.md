@@ -22,6 +22,9 @@
 Сбор: `python -m src.wb collect --subjects`, затем каждый день `python -m src.wb collect --full` (≤ 450 запросов, продолжает с места остановки).
 Пошагово — CLAUDE.md, раздел «С новым токеном Saleflow». Ответы пользователю — по-армянски.
 
+## Excel по всем нишам (27.11)
+`python -m src.wb excel` (или агент `excel-reporter`) → `reports/WB_<месяц>_<дата>.xlsx` и копия `wb.xlsx` в Google Drive (`config/project.yaml → excel.drive_dir`, нужен Google Drive for Desktop). Листы: ամփոփում · все ниши · сезонность (13 месяцев) · сегменты · монополия · документы · досье · источники. Нет данных — «—», не 0; `--check` пересчитывает выборку из сырых файлов.
+
 ## Как идёт работа
 1. `status` → если Saleflow ❌ 401 — перевыпустить токен (saleflow.pro → в конфиг Claude Desktop и `.env`, не в чат).
 2. `collect` → `screen` → `reports/niche_master_<дата>.md` (все ниши со статусами) и `reports/niche_pool_<дата>.md` (сегменты).

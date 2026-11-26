@@ -357,6 +357,8 @@ def selftest() -> int:
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "excel":           # аргументы (--check, --query …) отдаём модулю как есть: argparse.REMAINDER их не пропускает
+        sys.exit(run("src.excel_report", *sys.argv[2:]))
     ap = argparse.ArgumentParser(description="Единая точка входа проекта WB")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("status")
@@ -372,6 +374,8 @@ def main() -> None:
     p.add_argument("--d1", default="2026-07-01")
     p.add_argument("--d2", default="2026-07-31")
     sp.add_parser("screen")
+    p = sp.add_parser("excel", help="Excel по всем нишам (wb.xlsx в Google Drive); --check, --query, --columns")
+    p.add_argument("rest", nargs=argparse.REMAINDER)
     p = sp.add_parser("check")
     p.add_argument("queries", nargs="*")
     p.add_argument("--sid", type=int)
@@ -408,6 +412,8 @@ def main() -> None:
             collect(a.limit, a.d1, a.d2)
     elif a.cmd == "screen":
         screen()
+    elif a.cmd == "excel":
+        run("src.excel_report", *a.rest)
     elif a.cmd == "check":
         check(a.queries, a.sid, a.name)
     elif a.cmd == "analyze":

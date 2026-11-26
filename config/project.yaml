@@ -48,6 +48,11 @@ budgets:
   saleflow_reserve: 50           # не опускать дневной остаток ниже
   saleflow_daily_collect: 450    # [пользователь 26.11] запросов на один запуск src.wb collect --full (500/день − резерв 50)
 
+excel:                           # [пользователь 27.11] src/excel_report.py → агент excel-reporter
+  drive_dir: "G:/My Drive/wb"    # папка Google Drive for Desktop (путь поправить под свой диск); «My Drive» должна существовать, wb создаётся сама
+  file_name: "wb.xlsx"           # один файл, Drive хранит историю версий; датированная копия — reports/WB_<месяц>_<дата>.xlsx
+  check_sample: 30               # ниш для независимой проверки --check (+ 437, 1142)
+
 coverage:                        # [пользователь 26.11] src/coverage.py: новую нишу не называем, пока не проверены ВСЕ ниши
   required_pct: 100              # проверено = карточки топ-500 за data_month + ряд по месяцам (data_month и 12 мес до него)
   # исключения — excluded_roots и banned_words выше (одежда, обувь, бельё, магниты); всё остальное входит в M
