@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/Scripts/python.exe -m src.score *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.score *)",
+      "Bash(.venv/Scripts/python.exe -m src.data_quality *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.data_quality *)",
+      "Bash(.venv/Scripts/python.exe -m src.verify *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.verify *)",
+      "Bash(.venv/Scripts/python.exe -m src.decision)",
+      "Bash(.venv/Scripts/python.exe -m src.decision *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.decision)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.decision *)",
+      "Bash(.venv/Scripts/python.exe -m src.monte_carlo *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.monte_carlo *)",
+      "Bash(.venv/Scripts/python.exe -m src.backtest)",
+      "Bash(.venv/Scripts/python.exe -m src.backtest *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.backtest)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.backtest *)"
+    ]
+  }
+}
