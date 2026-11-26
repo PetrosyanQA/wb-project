@@ -115,7 +115,11 @@ def queue(seg: list[dict]) -> list[dict]:
 
 def render(pool: list[dict], q: list[dict], src: str) -> str:
     today = dt.date.today()
+    from src.coverage import gate
+    ok, cov = gate()
     lines = [f"# Копилка ниш — {today}", "",
+             f"**Покрытие:** {cov}", ""] + ([] if ok else [
+             "**ПРЕДВАРИТЕЛЬНО, НЕ РЕКОМЕНДАЦИЯ:** проверены не все ниши — порядок ниже не выбор ниши, а очередь проверки.", ""]) + [
              f"Источник: `{Path(src).name}` (Saleflow, {P('data_month')} — предварительно; ¥ = 11 % цены [допущение]). "
              f"Ниш в копилке: {len(pool)} (" + ", ".join(f"{s} {sum(p['status'] == s for p in pool)}" for s in STATUSES) + "). "
              f"Ниш без данных (докачать): {len(q)}.", "",

@@ -17,6 +17,11 @@
 .venv/Scripts/python.exe -m src.wb selftest      # сквозная проверка проекта (офлайн, 0 запросов)
 ```
 
+## Полное покрытие рынка (26.11) — главное правило
+Новую нишу не называем, пока не проверены **все** ниши (кроме одежды, обуви, белья, магнитов): `python -m src.wb coverage` → «проверено N из M».
+Сбор: `python -m src.wb collect --subjects`, затем каждый день `python -m src.wb collect --full` (≤ 450 запросов, продолжает с места остановки).
+Пошагово — CLAUDE.md, раздел «С новым токеном Saleflow». Ответы пользователю — по-армянски.
+
 ## Как идёт работа
 1. `status` → если Saleflow ❌ 401 — перевыпустить токен (saleflow.pro → в конфиг Claude Desktop и `.env`, не в чат).
 2. `collect` → `screen` → `reports/niche_master_<дата>.md` (все ниши со статусами) и `reports/niche_pool_<дата>.md` (сегменты).

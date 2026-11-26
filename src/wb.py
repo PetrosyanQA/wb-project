@@ -23,6 +23,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from src.project_cfg import get as P
+
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
@@ -96,21 +98,33 @@ def status() -> None:
     print(f"  Решение        {decide(c)['decision']} — {c.get('current_product', '')[:60]}; {discovery_warning(c)}")
 
 
-def fbs_check() -> None:
-    """Главная непроверенная гипотеза: «Saleflow после июля неполный» мог быть артефактом fbs=0."""
+def fbs_check(month: str | None = None) -> None:
+    """Полный ли свежий месяц: продажи топ-500 месяца против того же месяца год назад (5 ниш, fbs=1) — без сезонного искажения.
+    [аудит 26.11] раньше сравнивали июль с октябрём одной ниши: сезон выдавали за неполные данные."""
+    import statistics
     from src.saleflow_stdio import Client
+    today = dt.date.today()
+    month = month or f"{today.year if today.month > 1 else today.year - 1}-{(today.month - 2) % 12 + 1:02d}"   # прошлый месяц
+    y, m = map(int, month.split("-"))
+    prev = f"{y - 1}-{m:02d}"
+    niches = [437, 52, 811, 731, 7640]
     c = Client()
     try:
-        c.guard(2)
-        res = {}
-        for label, d1, d2 in (("июль", "2026-07-01", "2026-07-31"), ("октябрь", "2026-10-01", "2026-10-31")):
-            r = c.call("wb_subject", {"subject_id": 437, "report": "products", "d1": d1, "d2": d2, "limit": 500})
-            rows = r.get("data", []) if isinstance(r, dict) else []
-            res[label] = (sum(x.get("sales") or 0 for x in rows), sum(1 for x in rows if x.get("sales")))
-            print(f"  {label}: продаж в топ-500 {res[label][0]}, карточек с продажами {res[label][1]}")
-        ratio = res["октябрь"][0] / res["июль"][0] if res["июль"][0] else 0
-        print(f"  октябрь / июль = {ratio:.2f} → " + ("похоже на полные данные: можно брать свежие месяцы" if ratio >= 0.8
-                                                    else "октябрь всё ещё заметно ниже: держим июль, проверить сезон"))
+        c.guard(2 * len(niches))
+        ratios = []
+        for sid in niches:
+            tot = {}
+            for mm in (month, prev):
+                d1, d2 = month_bounds(mm)
+                r = c.call("wb_subject", {"subject_id": sid, "report": "products", "d1": d1, "d2": d2, "limit": 500})
+                tot[mm] = sum(x.get("sales") or 0 for x in (r.get("data", []) if isinstance(r, dict) else []))
+            ratio = tot[month] / tot[prev] if tot[prev] else 0
+            ratios.append(ratio)
+            print(f"  {sid}: {month} {tot[month]} / {prev} {tot[prev]} = {ratio:.2f}")
+        med = statistics.median(ratios)
+        print(f"  медиана {month} к {prev} = {med:.2f} → "
+              + (f"месяц выглядит полным: data_month можно сдвинуть на {month} (после «да» пользователя)" if med >= 0.7
+                 else "месяц заметно ниже прошлого года у большинства ниш — данные, вероятно, неполные: data_month не менять"))
     finally:
         c.close()
 
@@ -147,6 +161,101 @@ def collect(limit: int, d1: str, d2: str) -> None:
     finally:
         c.close()
     print("дальше: python -m src.wb screen")
+
+
+def month_bounds(month: str) -> tuple[str, str]:
+    import calendar
+    y, m = map(int, month.split("-"))
+    return f"{month}-01", f"{month}-{calendar.monthrange(y, m)[1]:02d}"
+
+
+def collect_subjects(dry_run: bool = False) -> None:
+    """Снимок ВСЕХ предметов WB на конец data_month (wb_subjects_list, 500 строк на запрос, ≈ 16 запросов) → мастер-список."""
+    month = P("data_month")
+    out = ROOT / "data" / "raw" / "saleflow" / "subjects" / month
+    pages = [s for s in range(0, 8000, 500) if not (out / f"page_{s}.json").exists()]
+    print(f"снимок предметов {month}: страниц к скачиванию {len(pages)} (= запросов Saleflow)")
+    if dry_run or not pages:
+        return
+    from src.saleflow_stdio import Client
+    out.mkdir(parents=True, exist_ok=True)
+    c = Client()
+    try:
+        c.guard(len(pages))
+        for s in pages:
+            r = c.call("wb_subjects_list", {"date": month_bounds(month)[1], "start_row": s, "limit": 500,
+                                            "sort": "revenue", "sort_dir": "desc"})
+            (out / f"page_{s}.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+            n = len(r.get("data", [])) if isinstance(r, dict) else 0
+            print(f"  страница {s}: {n} предметов")
+            if n < 500:
+                break
+    finally:
+        c.close()
+    print("дальше: python -m src.niche_all (мастер-список) → python -m src.wb collect --full")
+
+
+def collect_full(dry_run: bool = False, max_requests: int | None = None) -> None:
+    """[пользователь 26.11] Полное покрытие: для КАЖДОЙ ниши M — карточки топ-500 за data_month и ряд по месяцам (36 мес).
+    Дозапуск каждый день продолжает с места остановки (берёт только недостающее). 401 → стоп; 3 сбоя подряд → стоп."""
+    from src import coverage
+    from src.datastore import has_products
+    month = P("data_month")
+    d1, d2 = month_bounds(month)
+    y, m = map(int, month.split("-"))
+    t1 = f"{y - 3}-{m % 12 + 1:02d}-01" if m < 12 else f"{y - 2}-01-01"            # 36 мес до конца data_month
+    st = coverage.status(month=month)
+    todo = ([("products", x) for x in st["missing"] if not has_products(x["id"], month)]
+            + [("trends", x) for x in st["missing"] if not coverage.has_trends(x["id"], month)])
+    per_day = P("budgets.saleflow_daily_collect") or 450
+    print(coverage.gate(st)[1])
+    print(f"очередь: карточки {sum(k == 'products' for k, _ in todo)}, ряды {sum(k == 'trends' for k, _ in todo)}; "
+          f"за запуск ≤ {per_day} запросов (config/project.yaml → budgets.saleflow_daily_collect)")
+    if dry_run or not todo:
+        return
+    from src.saleflow_stdio import RESERVE, Client
+    base = ROOT / "data" / "raw" / "saleflow"
+    c, done, streak = Client(), 0, 0
+    try:
+        left = c.remaining()
+        budget = max(0, min(per_day, max_requests or per_day, (left if left is not None else per_day) - RESERVE))
+        print(f"осталось у Saleflow {left}, резерв {RESERVE} → в этом запуске {budget} запросов")
+        for kind, x in todo[:budget]:
+            try:
+                if kind == "products":
+                    dest = base / "products" / month / "top500"
+                    try:
+                        r = c.call("wb_subject", {"subject_id": x["id"], "report": "products", "d1": d1, "d2": d2, "limit": 500})
+                    except RuntimeError as e:
+                        if "401" in str(e):
+                            raise
+                        r = c.call("wb_subject", {"subject_id": x["id"], "report": "products", "d1": d1, "d2": d2, "limit": 100})
+                        dest = base / "products" / month / "top100"
+                else:
+                    dest = base / "trends" / month
+                    r = c.call("wb_subject", {"subject_id": x["id"], "report": "trends", "d1": t1, "d2": d2, "group_by": "month"})
+                dest.mkdir(parents=True, exist_ok=True)
+                (dest / f"{x['id']}.json").write_text(json.dumps(r, ensure_ascii=False), encoding="utf-8")
+                done, streak = done + 1, 0
+                if done % 25 == 0:
+                    print(f"  {done}/{min(budget, len(todo))} …", flush=True)
+            except RuntimeError as e:
+                if "401" in str(e):
+                    print("Saleflow 401: токен недействителен — перевыпустить (Desktop\\Saleflow установка); стоп")
+                    break
+                streak += 1
+                print(f"  {kind} {x['id']}: ошибка {str(e)[:100]}")
+                if streak >= 3:
+                    print("3 сбоя подряд — стоп (сбои тоже списывают квоту)")
+                    break
+    finally:
+        c.close()
+    state = {"date": str(dt.date.today()), "month": month, "requests_done": done}
+    (ROOT / "data" / "processed" / "collect_state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    from src.score import monthly
+    monthly.cache_clear()
+    print(f"сделано запросов: {done}. " + coverage.gate(coverage.status(month=month))[1])
+    print("когда покрытие 100 %: python -m src.wb screen → /reshenie")
 
 
 def screen() -> None:
@@ -251,8 +360,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Единая точка входа проекта WB")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("status")
-    sp.add_parser("fbs-check")
+    p = sp.add_parser("fbs-check")
+    p.add_argument("--month", help="ГГГГ-ММ (по умолчанию — прошлый месяц)")
+    sp.add_parser("coverage", help="проверено N из M ниш; без 100 %% новую нишу не называем")
     p = sp.add_parser("collect")
+    p.add_argument("--full", action="store_true", help="полное покрытие: карточки + ряды для ВСЕХ ниш (дозапуск каждый день)")
+    p.add_argument("--subjects", action="store_true", help="снимок всех предметов на конец data_month (≈ 16 запросов)")
+    p.add_argument("--dry-run", action="store_true", help="только посчитать очередь, без запросов")
+    p.add_argument("--max", type=int, help="не больше N запросов в этом запуске")
     p.add_argument("--limit", type=int, default=100)
     p.add_argument("--d1", default="2026-07-01")
     p.add_argument("--d2", default="2026-07-31")
@@ -281,9 +396,16 @@ def main() -> None:
     if a.cmd == "status":
         status()
     elif a.cmd == "fbs-check":
-        fbs_check()
+        fbs_check(a.month)
+    elif a.cmd == "coverage":
+        run("src.coverage", "--missing", "15")
     elif a.cmd == "collect":
-        collect(a.limit, a.d1, a.d2)
+        if a.subjects:
+            collect_subjects(a.dry_run)
+        elif a.full:
+            collect_full(a.dry_run, a.max)
+        else:
+            collect(a.limit, a.d1, a.d2)
     elif a.cmd == "screen":
         screen()
     elif a.cmd == "check":

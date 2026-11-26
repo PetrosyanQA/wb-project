@@ -46,6 +46,11 @@ dossier:                         # src/dossier.py — ворота решени�
 
 budgets:
   saleflow_reserve: 50           # не опускать дневной остаток ниже
+  saleflow_daily_collect: 450    # [пользователь 26.11] запросов на один запуск src.wb collect --full (500/день − резерв 50)
+
+coverage:                        # [пользователь 26.11] src/coverage.py: новую нишу не называем, пока не проверены ВСЕ ниши
+  required_pct: 100              # проверено = карточки топ-500 за data_month + ряд по месяцам (data_month и 12 мес до него)
+  # исключения — excluded_roots и banned_words выше (одежда, обувь, бельё, магниты); всё остальное входит в M
   brightdata_reserve: 100
   apify_min_usd: 0.5
   modes:                         # потолок расхода на прогон /analiz (Saleflow / Bright Data)

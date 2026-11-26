@@ -50,6 +50,12 @@ VOL_ASSUMED = 2.0
 
 def subjects() -> dict[int, dict]:
     rows = {}
+    fresh = sorted(glob.glob(str(ROOT / f"data/raw/saleflow/subjects/{P('data_month')}/page_*.json")))   # src.wb collect --subjects
+    if fresh:
+        for f in fresh:
+            for r in (json.load(open(f, encoding="utf-8")).get("data") or []):
+                rows[r["id"]] = r
+        return rows
     for pat in ("jul2026_rev15m", "jul2026"):              # jul2026 — полный список, перекрывает
         for f in glob.glob(str(ROOT / f"data/raw/saleflow/2026-10-11/all/{pat}/page_*.json")):
             for r in json.load(open(f, encoding="utf-8"))["data"]:

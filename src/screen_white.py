@@ -188,8 +188,9 @@ def main():
     ap.add_argument("--all", action="store_true",
                     help="все ниши, кроме одежды/обуви и магнитов (ЧЗ и документы — с пометкой); сезон неизвестен — не отсев, а «сезон ?»")
     a = ap.parse_args()
-    ids = sorted({int(os.path.basename(p)[:-5]) for p in glob.glob("data/raw/saleflow/v3_products500/*.json")
-                  + glob.glob("data/raw/saleflow/v3_products100/*.json") + glob.glob("data/raw/saleflow/2026-07_p500_arena/*.json")})
+    from src.datastore import product_dirs                 # все папки выгрузок data_month (в т. ч. src.wb collect --full)
+    ids = sorted({int(os.path.basename(p)[:-5]) for d in product_dirs(P("data_month")) for p in glob.glob(f"{d}/*.json")
+                  if os.path.basename(p)[:-5].isdigit()})
     if a.all:                                       # [пользователь 02.11] запрет — только магниты; одежду и обувь не берём
         cloth = lambda root: any(w in (root or "").lower() for w in P("excluded_roots"))   # noqa: E731
         ok = [i for i in ids if i in REQ and not any(b in str(REQ[i].get("flags")).lower() for b in P("banned_words")) and not cloth(REQ[i].get("root"))]

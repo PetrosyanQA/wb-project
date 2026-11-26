@@ -91,14 +91,26 @@ def discovery_warning(c: dict, today: dt.date | None = None) -> str:
     until = until if isinstance(until, dt.date) else dt.date.fromisoformat(str(until))
     left = (until - (today or dt.date.today())).days
     if left < 0:
-        return f"⛔ цикл поиска закончился {until}: принять решение go/no-go по лучшему кандидату, новый поиск не начинать"
+        return (f"⛔ цикл поиска закончился {until}: на старых данных новых ниш не искать — /reshenie по текущему товару "
+                "или новый цикл (CLAUDE.md «С новым токеном Saleflow») после «да» пользователя")
     return f"цикл поиска до {until} (осталось {left} дн.), затем решение go/no-go"
+
+
+def coverage_note(c: dict) -> str:
+    """[пользователь 26.11] DISCOVERY: новую нишу не называем, пока не проверены ВСЕ ниши (src/coverage.py)."""
+    if c.get("mode") != "DISCOVERY":
+        return ""
+    try:
+        from src.coverage import gate
+        return gate()[1]
+    except Exception as e:                                     # noqa: BLE001 — нет данных (CI): покрытие неизвестно = не проверено
+        return f"⛔ покрытие не посчитано ({str(e)[:60]}) — новую нишу не называть"
 
 
 def _out(c, g, decision, conf, blocked, nxt) -> dict:
     return {"product": c.get("current_product"), "niche": c.get("current_niche"), "mode": c.get("mode"),
             "decision": decision, "confidence": conf, "gates": g, "blocked_by": blocked, "next_action": nxt,
-            "discovery": discovery_warning(c), "trial_batch": batch_check(c)[1] if c.get("trial_batch_cost_rub") else ""}
+            "discovery": discovery_warning(c), "coverage": coverage_note(c), "trial_batch": batch_check(c)[1] if c.get("trial_batch_cost_rub") else ""}
 
 
 def main() -> None:
@@ -113,6 +125,8 @@ def main() -> None:
     print(f"{d['product']} (ниша {d['niche']}), режим {d['mode']}")
     if d["discovery"]:
         print(d["discovery"])
+    if d["coverage"]:
+        print(d["coverage"])
     print(f"РЕШЕНИЕ: {d['decision']} (уверенность {d['confidence']})")
     if d["trial_batch"]:
         print(f"Пробная партия: {d['trial_batch']}")

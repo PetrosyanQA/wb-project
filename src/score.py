@@ -27,10 +27,13 @@ CONF_W = {"A": 1.0, "B": 0.85, "C": 0.7, "D": 0.0}
 
 @functools.lru_cache(maxsize=None)
 def monthly(sid: int) -> dict[str, dict]:
-    """Помесячный ряд ниши (niche_deep trends): {"2026-07": {"sales", "sellers", "n"}}; нет файла — {}."""
-    f = ROOT / f"data/raw/saleflow/niche_deep/trends_{sid}.json"
-    if not f.exists():
+    """Помесячный ряд ниши: {"2026-07": {"sales", "sellers", "n"}}; нет файла — {}.
+    Источник — самый свежий из trends/<месяц>/<id>.json (src.wb collect --full) и niche_deep/trends_<id>.json."""
+    cands = sorted(ROOT.glob(f"data/raw/saleflow/trends/*/{sid}.json")) + [ROOT / f"data/raw/saleflow/niche_deep/trends_{sid}.json"]
+    cands = [c for c in cands if c.exists()]
+    if not cands:
         return {}
+    f = max(cands, key=lambda c: c.stat().st_mtime)
     d = json.load(open(f, encoding="utf-8"))
     by: dict[str, dict] = {}
     for r in (d.get("data") if isinstance(d, dict) else d) or []:

@@ -49,7 +49,23 @@ PRODUCT_DIRS = {
     "2026-07": ["data/raw/saleflow/v3_products500", "data/raw/saleflow/v3_products100", "data/raw/saleflow/2026-07_p500_arena"],
     "2026-10": ["data/raw/saleflow/2026-11-01/p500"],
 }
+
+
+def product_dirs(month: str) -> list[str]:
+    """Папки выгрузок за месяц: стандартные (src.wb collect --full: products/<месяц>/top500 и top100) + исторические."""
+    std = [f"data/raw/saleflow/products/{month}/top500", f"data/raw/saleflow/products/{month}/top100"]
+    return std + [d for d in PRODUCT_DIRS.get(month, []) if d not in std]
+
+
 INCOMPLETE = {"2026-10": "⚠️ октябрь 2026: данные Saleflow неполные (FBS, продажи ≈ 0,61× к прошлому году) — для роста и продаж не использовать"}
+
+
+def has_products(niche: int, month: str) -> int | None:
+    """Есть ли выгрузка карточек ниши за month — без чтения файла (для покрытия 2 800 ниш). → 500 / 100 (лимит) или None."""
+    for d in product_dirs(month):
+        if os.path.exists(os.path.join(d, f"{niche}.json")):
+            return 100 if ("products100" in d or d.endswith("top100")) else 500
+    return None
 
 
 def products(niche: int, month: str = "2026-07", any_month: bool = False) -> tuple[list | None, dict]:
@@ -57,10 +73,10 @@ def products(niche: int, month: str = "2026-07", any_month: bool = False) -> tup
     [аудит R15] Другой месяц НЕ подставляется молча: нет файла за month → (None, «нет данных»). any_month=True — только для
     ручного просмотра: самый свежий products500 из каталога с month "?" (в сравнение ниш такие данные не идут).
     limit — 500 / 100 по папке (топ-100 и топ-500 не смешивать: доли и P25 считаются на разной выборке)."""
-    for d in PRODUCT_DIRS.get(month, []):
+    for d in product_dirs(month):
         path = os.path.join(d, f"{niche}.json")
         if os.path.exists(path):
-            return rows_of(path), {"path": path, "month": month, "limit": 100 if "products100" in d else 500,
+            return rows_of(path), {"path": path, "month": month, "limit": 100 if ("products100" in d or d.endswith("top100")) else 500,
                                    "warning": INCOMPLETE.get(month)}
     if any_month:
         path = latest(niche, "products500")

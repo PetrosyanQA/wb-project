@@ -586,6 +586,9 @@ def batch(top: int) -> None:
         L.append(f"| {r['sid']} | {r['subject']} | {r['decision']} | {r['grade']} | {fmt(r['month_est'])} ₽ | {r['loss_pct'] if r['loss_pct'] is not None else '—'} % | "
                  f"{r['yuan']} ({r['yuan_src']}) | {r['uniqueness']} | {r['docs'] or '—'} | {'✅' if not r['saleflow_error'] else '— ' + r['saleflow_error'][:40]} |")
     bench = benchmark()
+    from src.coverage import gate
+    ok, cov = gate()
+    L[1:1] = ["", f"**Покрытие:** {cov}"] + ([] if ok else ["**ПРЕДВАРИТЕЛЬНО, НЕ РЕКОМЕНДАЦИЯ:** проверены не все ниши."])
     L += ["", "Где ¥ — «оценка», прибыль и риск завышены (особенно электроника): сначала цена на 1688 (Bright Data, 1 кредит).",
           f"Планка: {bench['name']} ≈ {fmt(bench['month'])} ₽/мес (тот же расчёт).", "", "Следующий шаг: по лучшим — /analiz (Exa, жалобы, КП)."]
     (ROOT / f"reports/dossier_summary_{today}.md").write_text("\n".join(L), encoding="utf-8")

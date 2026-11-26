@@ -16,7 +16,17 @@
       "Bash(.venv/Scripts/python.exe -m src.backtest)",
       "Bash(.venv/Scripts/python.exe -m src.backtest *)",
       "Bash(.venv/Scripts/python.exe -X utf8 -m src.backtest)",
-      "Bash(.venv/Scripts/python.exe -X utf8 -m src.backtest *)"
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.backtest *)",
+      "Bash(.venv/Scripts/python.exe -m src.coverage)",
+      "Bash(.venv/Scripts/python.exe -m src.coverage *)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.coverage)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.coverage *)",
+      "Bash(.venv/Scripts/python.exe -m src.wb coverage)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.wb coverage)",
+      "Bash(.venv/Scripts/python.exe -m src.wb collect --full --dry-run)",
+      "Bash(.venv/Scripts/python.exe -m src.wb decide)",
+      "Bash(.venv/Scripts/python.exe -X utf8 -m src.wb decide)"
     ]
-  }
+  },
+  "language": "armenian"
 }
