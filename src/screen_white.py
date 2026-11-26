@@ -50,19 +50,29 @@ SEASON = {r["id"]: r["index"] for r in jl("data/processed/all_niches_season_2026
 BUDGET_GOODS = 100_000   # ₽ на первую партию из $2 000 (остальное — реклама и резерв) [допущение]
 
 
-def winter_factor(sid):
-    """Спрос дек–фев к июлю (продажи в выборке — июль 2026). None = нет данных о сезоне."""
+def last_winter(month: str) -> list[str]:
+    """Последние декабрь, январь, февраль не позже month (зима, ближайшая к месяцу данных)."""
+    from src.score import months_back
+    back = months_back(month, 12)
+    return [next(m for m in back if m.endswith(f"-{mm}")) for mm in ("12", "01", "02")]
+
+
+def winter_factor(sid, month=None):
+    """Спрос дек–фев к МЕСЯЦУ ДАННЫХ (data_month), а не к июлю: продажи выборки — за data_month (аудит 26.11:
+    при data_month = октябрь коэффициент «к июлю» искажал оценку). Сначала помесячный ряд ниши (src.score.monthly:
+    trends/<месяц>/ и niche_deep), иначе индекс сезона 241 ниши. None = сезон неизвестен."""
+    from src.score import monthly
+    month = month or str(P("data_month"))
+    by = monthly(sid)
+    base = (by.get(month) or {}).get("sales")
+    w = [(by.get(m) or {}).get("sales") for m in last_winter(month)]
+    if base and all(w):
+        return round(sum(w) / 3 / base, 2)
     ix = SEASON.get(sid)
-    if not ix or not ix.get("07"):
-        t = f"data/raw/saleflow/niche_deep/trends_{sid}.json"          # запасной путь: помесячные продажи niche_deep
-        if not os.path.exists(t):
-            return None
-        d = jl(t)
-        m = {r["label_date"][:7]: r["sales"] for r in ((d.get("data") if isinstance(d, dict) else d) or [])}
-        if not m.get("2026-07") or not all(m.get(x) for x in ("2025-12", "2026-01", "2026-02")):
-            return None
-        return round((m["2025-12"] + m["2026-01"] + m["2026-02"]) / 3 / m["2026-07"], 2)
-    return round((ix["12"] + ix["01"] + ix["02"]) / 3 / ix["07"], 2)
+    mm = month[5:7]
+    if ix and ix.get(mm) and all(ix.get(x) for x in ("12", "01", "02")):
+        return round((ix["12"] + ix["01"] + ix["02"]) / 3 / ix[mm], 2)
+    return None
 
 
 def spp_fbs(sid, seller):
@@ -204,7 +214,7 @@ def main():
             and r["top1"] <= P("pool.top1_max") and season_ok(r) and r["batch_units"] >= P("pool.batch_min_units")]
     good.sort(key=lambda r: -(r["month_est_winter"] if r["month_est_winter"] is not None else r["month_est"]))
     print(f"ниш {len(ok)}, сегментов {len(res)}; проходят (¥max ≥ {a.china_pct * 1.3:.0f} % цены, новичок P25 ≥ {P('pool.new_p25_min')}, топ-1 ≤ 35 %, "
-          f"зимний спрос ≥ 60 % июля{' или сезон неизвестен' if a.all else ''}, партия ≥ 80 шт на {BUDGET_GOODS} ₽): {len(good)} → {out}")
+          f"зимний спрос ≥ 60 % месяца данных{' или сезон неизвестен' if a.all else ''}, партия ≥ 80 шт на {BUDGET_GOODS} ₽): {len(good)} → {out}")
     for r in good[:a.top]:
         month = f"{r['month_est_winter']:>8} ₽/мес зимой" if r["month_est_winter"] is not None else f"{r['month_est']:>8} ₽/мес июль, сезон ?"
         print(f"{r['id']:>5} {str(r['subj'])[:26]:<26} {r['band']:>9} {r['buyer']:>5}₽ СПП{r['spp']:>3}→{r['spp_used']} ком{r['com']:>5} выкуп{r['buyout']:>3} "

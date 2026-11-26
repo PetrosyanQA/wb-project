@@ -66,7 +66,24 @@ def notes(r: dict) -> list[str]:
     return n
 
 
-STATUSES = ("КАНДИДАТ", "ПРОВЕРИТЬ", "ПРОВЕРИТЬ ¥", "МОНОПОЛИЯ", "ПОЗДНО", "НЕ ПРИБЫЛЬНО", "СЛАБЫЙ СПРОС", "МАЛО ДАННЫХ", "ЛОВУШКА")
+STATUSES = ("КАНДИДАТ", "ПРОВЕРИТЬ", "ПРОВЕРИТЬ ¥", "МОНОПОЛИЯ", "ПОЗДНО", "НЕ ПРИБЫЛЬНО", "СЛАБЫЙ СПРОС", "МАЛО ДАННЫХ", "ЛОВУШКА",
+            "ОТСЕЯНО", "НЕТ СЕГМЕНТА", "НЕТ ДАННЫХ")
+# [пользователь 26.11] у КАЖДОЙ ниши M — ответ: статус оценки, или ОТСЕЯНО (почему), или НЕТ СЕГМЕНТА / НЕТ ДАННЫХ (чего не хватает)
+
+
+def prefilter_fails(r: dict, min_month: int) -> list[str]:
+    """Почему сегмент не прошёл предварительный отбор копилки — словами, с числами (пусто = прошёл)."""
+    from src.score import month
+    why = []
+    if r["ymax_pct"] < P("pool.china_pct") * P("pool.ymax_ratio") - 0.001:
+        why.append(f"потолок ¥ {r['ymax_pct']} % цены < {P('pool.china_pct') * P('pool.ymax_ratio'):.1f} % (маржа не выдерживает ¥ × 1,3)")
+    if r["batch_units"] < P("pool.batch_min_units"):
+        why.append(f"первая партия {r['batch_units']} шт < {P('pool.batch_min_units')} на бюджет товара")
+    if r["winter"] is not None and r["winter"] < P("pool.winter_min"):
+        why.append(f"зимой спрос ×{r['winter']} < {P('pool.winter_min')} к месяцу данных")
+    if month(r) < min_month:
+        why.append(f"оценка {month(r):,} ₽/мес < {min_month:,}".replace(",", " "))
+    return why
 
 
 def build(src: str, min_month: int) -> tuple[list[dict], list[dict]]:
@@ -81,6 +98,28 @@ def build(src: str, min_month: int) -> tuple[list[dict], list[dict]]:
         a = assess(r, tags(r), npc.get(r["id"]))
         if r["id"] not in best or (STATUSES.index(a["status"]), -a["score"]) < (STATUSES.index(best[r["id"]][1]["status"]), -best[r["id"]][1]["score"]):
             best[r["id"]] = (r, a)
+    from src.coverage import universe
+    from src.datastore import has_products
+    by_id: dict[int, list[dict]] = {}
+    for r in seg:
+        by_id.setdefault(r["id"], []).append(r)
+    rest = []                                      # ниши M без места в копилке — тоже с ответом
+    for m in universe():
+        if m["id"] in best:
+            continue
+        rs = by_id.get(m["id"])
+        if rs:
+            r = max(rs, key=month)
+            rest.append({"id": m["id"], "subject": m.get("subject"), "status": "ОТСЕЯНО", "band": r["band"], "buyer": r["buyer"],
+                         "cards": r["cards"], "new": r["new"], "new_q": r["new_q"], "top1": r["top1"], "top6": r["top6"],
+                         "margin15": r["margin15"], "margin_spp0": r["margin_spp0"], "month_est": month(r), "score": 0, "grade": "—",
+                         "labels": [], "traps": tags(r), "notes": [], "why": prefilter_fails(r, min_month) or ["—"]})
+        else:
+            have = has_products(m["id"], P("data_month"))
+            rest.append({"id": m["id"], "subject": m.get("subject"), "status": "НЕТ СЕГМЕНТА" if have else "НЕТ ДАННЫХ",
+                         "score": 0, "grade": "—", "labels": [], "traps": [], "notes": [], "month_est": 0,
+                         "why": ["в топ-500 нет ценовой полосы с ≥ 5 карточками с продажами — мелкая ниша, вывод СЛАБЫЙ"] if have
+                         else [f"нет карточек за {P('data_month')} → python -m src.wb collect --full"]})
     pool = []
     for r, a in sorted(best.values(), key=lambda x: (STATUSES.index(x[1]["status"]), -x[1]["score"])):
         t = tags(r)
@@ -96,7 +135,7 @@ def build(src: str, min_month: int) -> tuple[list[dict], list[dict]]:
                      "month_est": a["month_est"], "season": r["winter"], "traps": t, "notes": n,
                      "saleflow_todo": ["живая выдача 2–3 формулировки (src.radar)", f"niche_inside {r['id']} --month 2026-10",
                                        "жалобы product_deep", "свежие продажи сен–окт"]})
-    return pool, seg
+    return pool + rest, seg
 
 
 def queue(seg: list[dict]) -> list[dict]:
@@ -130,6 +169,11 @@ def render(pool: list[dict], q: list[dict], src: str) -> str:
     for st in STATUSES:
         rows = [p for p in pool if p["status"] == st]
         if not rows:
+            continue
+        if st in ("ОТСЕЯНО", "НЕТ СЕГМЕНТА", "НЕТ ДАННЫХ"):
+            lines += [f"## {st} ({len(rows)})", "", "| id | Ниша | Почему (ответ по нише) |", "|---:|---|---|"]
+            lines += [f"| {p['id']} | {p['subject']} | {'; '.join(p['traps'] + p['why'])} |" for p in rows]
+            lines.append("")
             continue
         lines += [f"## {st} ({len(rows)})", "",
                   "| id | Ниша | Сегмент | Цена | Карточек / новичков | P25 | Топ-1 / топ-6 | Маржа (СПП≤18 / 0) | ₽/мес | Оценка | Дост. | Метки рынка | Пометки |",

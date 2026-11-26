@@ -133,7 +133,7 @@ def main() -> None:
         elif status in ("ХОРОШАЯ", "ПОГРАНИЧНАЯ") and not has_products:
             todo = "скачать товары (1 запрос) → копилка"
         elif status in ("ХОРОШАЯ", "ПОГРАНИЧНАЯ"):
-            todo = "сегменты в копилке" + (f": {p['status']} {p['band']}" if p else " — не прошли отбор сегментов")
+            todo = "сегменты в копилке" + (f": {p['status']} {p.get('band') or ''}" if p else " — не прошли отбор сегментов")
         else:
             todo = "—"
         out.append({"id": sid, "subject": subj, "root": root, "status": status, "why": why,

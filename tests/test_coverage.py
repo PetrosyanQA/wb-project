@@ -43,5 +43,29 @@ class Coverage(unittest.TestCase):
             self.assertEqual(decision.coverage_note({"mode": "FROZEN_TEST"}), "")
 
 
+class WinterFactorFollowsDataMonth(unittest.TestCase):
+    def test_winter_relative_to_data_month_not_july(self):          # аудит 26.11: было «к июлю» при любом data_month
+        from src import screen_white as sw
+        series = {"2025-12": {"sales": 300}, "2026-01": {"sales": 240}, "2026-02": {"sales": 210},
+                  "2026-07": {"sales": 100}, "2026-10": {"sales": 250}}
+        with mock.patch("src.score.monthly", return_value=series):
+            self.assertEqual(sw.winter_factor(1, "2026-07"), 2.5)       # 250 / 100
+            self.assertEqual(sw.winter_factor(1, "2026-10"), 1.0)       # 250 / 250 — тот же ряд, другой месяц данных
+        self.assertEqual(sw.last_winter("2026-10"), ["2025-12", "2026-01", "2026-02"])
+
+
+@unittest.skipUnless(__import__("glob").glob("data/processed/niche_pool_2*.json") and __import__("glob").glob("data/processed/niche_master_2*.json"),
+                     "нет локальных данных (CI)")
+class EveryNicheHasAnAnswer(unittest.TestCase):
+    def test_pool_covers_whole_universe(self):                      # [пользователь 26.11] у каждой ниши M — ответ
+        import glob
+        import json
+        pool = json.load(open(sorted(glob.glob("data/processed/niche_pool_2*.json"))[-1], encoding="utf-8"))
+        ids = {p["id"] for p in pool}
+        self.assertTrue({m["id"] for m in coverage.universe()} <= ids)
+        self.assertTrue(all(p.get("status") for p in pool))
+        self.assertTrue(all(p.get("why") for p in pool if p["status"] in ("ОТСЕЯНО", "НЕТ СЕГМЕНТА", "НЕТ ДАННЫХ")))
+
+
 if __name__ == "__main__":
     unittest.main()
