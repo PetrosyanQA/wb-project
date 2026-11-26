@@ -74,7 +74,7 @@ def main() -> None:
     g = growth(sid)
     print(f"ниша {sid}: сегментов {len(segs)}; рост {g or 'неизвестен'}; данным {data_age_days()} дн.")
     for s in segs:
-        gr, why = grade(s, bool(g))
+        gr, why = grade(s, True)       # как в src.score: рост — только сведения (backtest 26.11)
         print(f"  {s['band']:>10} {gr}  карточек {s['cards']}, новичков {s['new']} — {'; '.join(why) or 'всё в порядке'}")
 
 

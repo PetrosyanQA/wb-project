@@ -102,6 +102,15 @@ class VerifierCatchesInventedNumbers(unittest.TestCase):
         bad = check("Прибыль 250 000 ₽/мес, топ-6 54 %.", d, {437.0})
         self.assertEqual([x for x, _ in bad], [250000.0])
         self.assertEqual(check("Выкуп 71 % — НЕ ПРОВЕРЕНО (нет КП).", d, set()), [])     # честно помеченное не ловим
+        self.assertEqual(check("Полосы 1 500–2 000 ₽ в 2026 году, Saleflow 401.", d, set()), [])  # границы, годы, коды
+
+    def test_verifier_is_not_toothless(self):                        # 26.11: допуск 1 % + все файлы подтверждали 73–100 % выдумок
+        import random
+        from src.verify import confirmed
+        known = [float(x) for x in range(0, 300000, 997)]           # ~300 чисел, как в досье с сегментами
+        rnd = random.Random(3)
+        xs = [rnd.randint(1000, 1000000) for _ in range(500)]
+        self.assertLess(sum(confirmed(x, known) for x in xs) / len(xs), 0.05)
 
 
 class DecisionCompetitionGate(unittest.TestCase):

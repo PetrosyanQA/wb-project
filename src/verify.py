@@ -3,7 +3,8 @@
     python -m src.verify reports/analyst/437_2026-11-26.md                     # досье — самое свежее по нише из имени файла
     python -m src.verify ответ.md --dossier data/processed/dossier_437_2026-11-26.json
 
-Число ответа «подтверждено», если в досье есть значение, отличающееся не больше чем на 1 % (или на 1 для малых чисел).
+Число ответа «подтверждено», если оно точно (с учётом округления) есть в досье, в сегментах ниши или в файле, на который
+ссылается ЭТА ЖЕ строка ответа (`config/launch.yaml`, `trends_437.json`…). Своё деление агента («×1,68, деление моё») — не подтверждено.
 Не проверяются: даты, номера разделов, id ниши, числа в строках с меткой «НЕ ПРОВЕРЕНО» или «допущение».
 Выход: список неподтверждённых чисел со строкой ответа; код выхода 1, если они есть — /pipeline возвращает ответ агенту.
 """
@@ -47,19 +48,55 @@ def to_float(s: str) -> float | None:
 
 
 def confirmed(x: float, known: list[float]) -> bool:
-    tol = max(1.0, abs(x) * 0.01)
-    return any(abs(x - k) <= tol or abs(x - k * 100) <= tol or abs(x * 100 - k) <= tol for k in known)   # доли ↔ проценты
+    """Точное совпадение с учётом округления в ответе: 2690 ↔ 2690.4, 14.2 ↔ 14.23, 12 % ↔ 0.12 (доли из досье)."""
+    for k in known:
+        if abs(x - k) < 0.051 or (abs(x) >= 100 and abs(x - k) <= 0.5):
+            return True
+        if abs(k) < 5 and abs(x - k * 100) < 0.51:                  # доля 0.12 в досье = 12 % в ответе
+            return True
+        if abs(x) >= 1000 and k and abs(x - round(k, -1)) < 0.51:    # «≈ 53 440» при 53 437 в источнике
+            return True
+    return False
 
 
-def check(answer: str, dossier: dict, ignore: set[float]) -> list[tuple[float, str]]:
-    known = numbers_in(dossier)
+BAND = re.compile(r"\d[\d  ]*\s*[–-]\s*\d[\d  ]*\s*₽")         # границы ценовых полос «1 500–2 000 ₽» — не утверждение
+NOISE = {401.0, 429.0, 500.0}                                       # коды ответа API
+REF = re.compile(r"`([\w./\-]+\.(?:json|ya?ml|md|csv))`")
+
+
+def file_numbers(ref: str) -> list[float]:
+    """Числа файла проекта по ссылке из ответа (`config/launch.yaml`, `trends_437.json`); не найден / огромный — []."""
+    name = Path(ref.replace("\\", "/")).name
+    cands = [ROOT / ref] + sorted(ROOT.glob(f"**/{name}"))[:1]
+    p = next((c for c in cands if c.is_file() and ".venv" not in str(c)), None)
+    if not p or p.stat().st_size > 5_000_000:
+        return []
+    try:
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        return numbers_in(json.loads(txt)) if p.suffix == ".json" else numbers_in(txt)
+    except (ValueError, OSError):
+        return []
+
+
+def segment_numbers(sid: int | None) -> list[float]:
+    f = sorted(glob.glob(str(ROOT / "data/processed/screen_white_*_all.json")))
+    if not (sid and f):
+        return []
+    return numbers_in([s for s in json.load(open(f[-1], encoding="utf-8")) if s.get("id") == sid])
+
+
+def check(answer: str, dossier: dict, ignore: set[float], extra: list[float] | None = None) -> list[tuple[float, str]]:
+    """Число строки подтверждают: досье, сегменты ниши (extra) и ТОЛЬКО те файлы, на которые ссылается эта же строка."""
+    base = numbers_in(dossier) + (extra or [])
     bad = []
     for line in answer.splitlines():
         if SKIP_LINE.search(line):
             continue
-        for m in NUM.findall(DATE.sub(" ", line)):
+        known = base + [n for r in set(REF.findall(line)) for n in file_numbers(r)]
+        for m in NUM.findall(DATE.sub(" ", BAND.sub(" ", line))):
             x = to_float(m)
-            if x is None or x in ignore or (abs(x) < 10 and float(x).is_integer()):     # пункты списков, «3 причины»
+            if (x is None or x in ignore or x in NOISE or (abs(x) < 10 and float(x).is_integer())   # пункты списков, «3 причины»
+                    or (2000 <= x <= 2100 and float(x).is_integer())):                                # годы
                 continue
             if not confirmed(x, known):
                 bad.append((x, line.strip()[:160]))
@@ -79,7 +116,7 @@ def main() -> int:
         print("нет JSON досье: сначала python -m src.wb analyze <ниша> (досье — единственный источник чисел для агентов)")
         return 2
     d = json.load(open(f, encoding="utf-8"))
-    bad = check(text, d, {float(d.get("sid") or 0)})
+    bad = check(text, d, {float(d.get("sid") or 0)}, segment_numbers(d.get("sid")))
     print(f"досье: {Path(f).name}; неподтверждённых чисел: {len(bad)}")
     for x, line in bad:
         print(f"  {x:g} ← «{line}»")

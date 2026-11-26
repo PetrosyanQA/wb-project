@@ -325,6 +325,11 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
     today = dt.date.today()
     master, pool = load_row("data/processed/niche_master_*.json", sid), load_row("data/processed/niche_pool_*.json", sid)
     seg = best_segment(sid, (pool or {}).get("band"))
+    if price_arg:                         # [тест 26.11] цена задана → сегмент этой цены, иначе прибыль одной полосы × продажи другой
+        f = latest("data/processed/screen_white_*_all.json")
+        own = [r for r in json.load(open(f, encoding="utf-8")) if r["id"] == sid
+               and int(r["band"].split("-")[0]) <= price_arg < int(r["band"].split("-")[1])] if f else []
+        seg = own[0] if own else seg
     subj = (master or {}).get("subject") or (seg or {}).get("subj") or str(sid)
     if not queries:
         queries = [subj.lower()]
@@ -450,7 +455,10 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
     if vol and not facts.get("vol"):                         # явный объём (КП / допущение пользователя)
         facts = {**facts, "vol": vol, "kg": facts.get("kg") or round(max(0.1, 0.22 * vol), 2), "vol_src": "задано --vol"}
     if facts.get("cards"):
-        L += [f"✅ по {facts['cards']} карточкам топа сегмента: объём {facts['vol'] or '—'} л, вес {facts['kg'] or '—'} кг; "
+        manual = facts.get("vol_src") == "задано --vol"           # [skeptic 26.11] объём из --vol — допущение, не факт карточек
+        vol_txt = (f"⚠️ объём {facts['vol']} л и вес {facts['kg']} кг — задано --vol (допущение до КП; в карточках габаритов нет)"
+                   if manual else f"объём {facts['vol'] or '—'} л, вес {facts['kg'] or '—'} кг")
+        L += [f"✅ по {facts['cards']} карточкам топа сегмента: {vol_txt}; "
               f"ЧЗ (need_kiz) у {facts['kiz']}; электроника у {facts['electro']}; упоминание магнита у {facts['magnet']}.", ""]
         src_ok.append("карточки WB (CDN)")
     else:
@@ -528,7 +536,8 @@ def build(sid: int, queries: list[str], yuan_arg: float | None, price_arg: float
              "uniqueness": {"status": uniq}, "supplier": {"status": "ESTIMATE"},
              "economics": {"status": "ESTIMATE" if econ_ok else ("UNKNOWN" if yuan_guess_bad or not mc else "FAIL")},
              "legal": {"status": "FAIL" if legal_fail else "PASS"},
-             "competition": {"status": "FAIL" if any(k == "МОНОПОЛИЯ" for k, _ in qa["labels"]) else ("UNKNOWN" if qa["grade"] == "D" else "PASS")},
+             "competition": {"status": "UNKNOWN" if qa["grade"] == "D"           # мало данных: «монополия» на 7 карточках — не доказательство
+                             else "FAIL" if any(k == "МОНОПОЛИЯ" for k, _ in qa["labels"]) else "PASS"},
              "sample": {"status": "UNKNOWN"}, "test_sales": {"status": "UNKNOWN"}}
     d = decide({"current_product": subj, "current_niche": sid, "mode": "DISCOVERY", "gates": gates})
     bench = benchmark()
