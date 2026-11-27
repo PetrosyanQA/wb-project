@@ -50,6 +50,9 @@ def decide(c: dict) -> dict:
                     "получить КП с нужной комплектацией и заказать образец (партию не оплачивать)")
     if s("sample") != "PASS":
         return _out(c, g, "SOURCE", "MEDIUM", ["sample"], "заказать и проверить образец по жалобам")
+    if s("skeptic") == "FAIL":     # вердикт БЛОКИРУЮ уже есть — повторно агента не запускать, а снять условия из evidence
+        ev = ((c.get("gates") or {}).get("skeptic") or {}).get("evidence", "")
+        return _out(c, g, "HOLD", "MEDIUM", ["skeptic"], f"skeptic БЛОКИРУЕТ партию; снять условия: {ev or 'см. gates.skeptic.evidence'}")
     if s("skeptic") != "PASS":     # образец XML-цепочки /pipeline: партию без вердикта «ПРОПУСКАЮ» от skeptic не покупаем
         return _out(c, g, "SOURCE", "MEDIUM", ["skeptic"],
                     "запустить агента skeptic (.claude/agents/skeptic.md): нужен вердикт ПРОПУСКАЮ до тестовой партии")

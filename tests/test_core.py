@@ -401,6 +401,7 @@ class Architecture20261102(unittest.TestCase):
         self.assertEqual(decide(self._g(sample="UNKNOWN", test_sales="UNKNOWN"))["decision"], "SOURCE")
         self.assertEqual(decide(self._g(skeptic="UNKNOWN"))["decision"], "SOURCE")      # без «ПРОПУСКАЮ» партии нет
         self.assertEqual(decide(self._g(skeptic="UNKNOWN"))["blocked_by"], ["skeptic"])
+        self.assertEqual(decide(self._g(skeptic="FAIL"))["decision"], "HOLD")           # БЛОКИРУЮ ≠ «ещё не запускали»
         self.assertEqual(decide(self._g(economics="ESTIMATE"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(uniqueness="SIGNAL_ONLY"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(wb_demand="UNKNOWN"))["decision"], "HOLD")
