@@ -6,8 +6,10 @@
 Модель — та же, что везде: src.unit_econ, схема am_fbs, себестоимость белого ввоза 1,446 × ¥ × 13,29 + $1,5/кг + 15 800 ₽ / партия.
 Разброс в каждом сценарии [допущения, идея WB Analyzer 2026-10-27, расширена под нашу схему]:
   цена покупателя ×0,80–1,00 (демпинг, акции), СПП ±10 п.п. (Evirma прыгала 4–31 %), ¥ ×1,00–1,30,
-  доставка $/кг ×1,0–1,5, выкуп ±15 % от базы, ДРР 8–20 %.
-Итог: вероятность убытка, P10 / P50 / P90 прибыли с продажи и маржи. Риск убытка > 15 % — слабое место, < 15 % — ок.
+  доставка $/кг ×1,0–1,5, выкуп ±15 % от базы, ДРР 8–20 %; [аудит 26.11] спрос — доля партии, проданная по плану (sell_through,
+  0,40–1,00, мода 0,85), непроданное — распродажа с возвратом unsold_recovery себестоимости.
+Итог: вероятность убытка (на единицу партии, с учётом непроданного), P10 / P50 / P90 прибыли и маржи с продажи.
+Риск убытка > dossier.loss_max — слабое место.
 """
 from __future__ import annotations
 
@@ -46,7 +48,7 @@ def _fixed(r: dict) -> float:
 
 
 def simulate(buyer, spp, yuan, kg, vol, com, buyout, batch=400, runs=10_000, seed=1, ranges=None, freeze=None):
-    R, cfg, rnd, prof, marg = ranges or load_ranges(), load_scheme("am_fbs"), random.Random(seed), [], []
+    R, cfg, rnd, prof, marg, batch_prof = ranges or load_ranges(), load_scheme("am_fbs"), random.Random(seed), [], [], []
     x = lambda k: _fixed(R[k]) if freeze == k else _draw(rnd, R[k])          # noqa: E731
     for _ in range(runs):
         b = buyer * x("price")
@@ -54,12 +56,18 @@ def simulate(buyer, spp, yuan, kg, vol, com, buyout, batch=400, runs=10_000, see
         seller = b / (1 - s / 100)
         landed = K * yuan * x("yuan") * CNY + USD_PER_KG * x("freight") * USD * kg + CUSTOMS / batch
         bo = _apply(buyout, R["buyout"], x("buyout"))
-        e = unit_economics(seller, landed, vol, cfg, with_breakeven=False, buyout_pct=bo,
+        e = unit_economics(seller, landed, vol, cfg, with_breakeven=False, buyout_pct=bo, buyer_price=b,
                            ad_share_of_revenue_pct=x("drr"), commission_pct=com, tax_rate_pct=10)
         prof.append(e["net_profit"])
         marg.append(e["net_margin_pct"])
+        if "sell_through" in R:                     # прибыль на единицу партии: проданное по плану − потери на непроданном
+            st_ = x("sell_through")
+            batch_prof.append(st_ * e["net_profit"] - (1 - st_) * landed * (1 - R.get("unsold_recovery", 0.3)))
+        else:
+            batch_prof.append(e["net_profit"])
     q = lambda xs, p: sorted(xs)[int(len(xs) * p)]                              # noqa: E731
-    return dict(loss_pct=round(sum(p < 0 for p in prof) / runs * 100, 1),
+    return dict(loss_pct=round(sum(p < 0 for p in batch_prof) / runs * 100, 1),
+                unit_loss_pct=round(sum(p < 0 for p in prof) / runs * 100, 1), batch_p50=round(st.median(batch_prof)),
                 p10=round(q(prof, .1)), p50=round(st.median(prof)), p90=round(q(prof, .9)),
                 m10=round(q(marg, .1), 1), m50=round(st.median(marg), 1), m90=round(q(marg, .9), 1))
 
@@ -68,7 +76,7 @@ def sensitivity(args: tuple, runs: int, seed: int, ranges: dict) -> list[tuple[s
     """Один фактор фиксируем в середине → насколько падает риск убытка (чем больше, тем важнее фактор)."""
     base = simulate(*args, runs=runs, seed=seed, ranges=ranges)
     out = []
-    for k in ranges:
+    for k in [k for k, v in ranges.items() if isinstance(v, dict)]:
         r = simulate(*args, runs=runs, seed=seed, ranges=ranges, freeze=k)
         out.append((k, round(base["loss_pct"] - r["loss_pct"], 1), r["p50"] - base["p50"]))
     return sorted(out, key=lambda z: -abs(z[1]))

@@ -320,6 +320,14 @@ class AuditRules20261101(unittest.TestCase):
         bad = [f for f in glob.glob(".claude/commands/*.md") if re.search(r"\$\d", open(f, encoding="utf-8").read())]
         self.assertEqual(bad, [], f"$1/$2 в командах подставляются аргументами: {bad}")
 
+    def test_referenced_modules_exist(self):
+        import glob
+        import re
+        files = glob.glob(".claude/**/*.md", recursive=True) + glob.glob(".github/workflows/*.yml")   # поломка 26.11: daily.yml → src.cloud_daily
+        missing = sorted({(f, m) for f in files for m in re.findall(r"\bsrc\.(\w+)", open(f, encoding="utf-8").read())
+                          if not os.path.exists(os.path.join("src", m + ".py"))})
+        self.assertEqual(missing, [], f"команды/агенты/workflow ссылаются на несуществующие модули: {missing}")
+
 
 class LearningLoop(unittest.TestCase):
     def test_prediction_error_and_multiplier(self):
@@ -382,19 +390,38 @@ class Architecture20261102(unittest.TestCase):
 
     def _g(self, **kw):
         base = dict(external_demand="PASS", wb_demand="PASS", uniqueness="SUPPORTED", supplier="VERIFIED",
-                    economics="VERIFIED", legal="PASS", sample="PASS", test_sales="PASS")
+                    economics="VERIFIED", legal="PASS", sample="PASS", skeptic="PASS", test_sales="PASS")
         base.update(kw)
-        return {"gates": {k: {"status": v} for k, v in base.items()}}
+        return {"gates": {k: {"status": v} for k, v in base.items()}, "trial_batch_cost_rub": 10000}
 
     def test_decision_rules(self):
         from src.decision import decide
         self.assertEqual(decide(self._g())["decision"], "SCALE")
         self.assertEqual(decide(self._g(test_sales="UNKNOWN"))["decision"], "TEST")
         self.assertEqual(decide(self._g(sample="UNKNOWN", test_sales="UNKNOWN"))["decision"], "SOURCE")
+        self.assertEqual(decide(self._g(skeptic="UNKNOWN"))["decision"], "SOURCE")      # без «ПРОПУСКАЮ» партии нет
+        self.assertEqual(decide(self._g(skeptic="UNKNOWN"))["blocked_by"], ["skeptic"])
+        self.assertEqual(decide(self._g(skeptic="FAIL"))["decision"], "HOLD")           # БЛОКИРУЮ ≠ «ещё не запускали»
         self.assertEqual(decide(self._g(economics="ESTIMATE"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(uniqueness="SIGNAL_ONLY"))["decision"], "WATCHLIST")
         self.assertEqual(decide(self._g(wb_demand="UNKNOWN"))["decision"], "HOLD")
         self.assertEqual(decide(self._g(legal="FAIL"))["decision"], "REJECT")
+
+    def test_test_needs_trial_batch_in_limit(self):
+        from src.decision import decide
+        g = self._g(test_sales="UNKNOWN")
+        g["trial_batch_cost_rub"] = 10**9                                   # партия больше лимита limits.yaml → не TEST
+        self.assertEqual(decide(g)["decision"], "SOURCE")
+        self.assertEqual(decide(g)["blocked_by"], ["trial_batch"])
+        g.pop("trial_batch_cost_rub")                                       # сумма не задана → тоже не TEST
+        self.assertEqual(decide(g)["decision"], "SOURCE")
+
+    def test_trial_batch_limit_20_percent(self):
+        from src.decision import trial_batch_ok
+        lim = {"capital_rub": 100000, "trial_batch_max_share": 0.20}
+        self.assertTrue(trial_batch_ok(20000, lim)[0])
+        self.assertFalse(trial_batch_ok(20001, lim)[0])
+        self.assertFalse(trial_batch_ok(1, {"capital_rub": None})[0])
 
     def test_current_product_cannot_skip_supplier_evidence(self):
         from src.decision import decide, load
@@ -403,10 +430,15 @@ class Architecture20261102(unittest.TestCase):
     def test_monte_carlo_reproducible_and_config_driven(self):
         from src.monte_carlo import load_ranges, simulate
         R = load_ranges()
-        self.assertEqual(set(R), {"price", "spp", "yuan", "freight", "buyout", "drr"})
+        self.assertEqual(set(R), {"price", "spp", "yuan", "freight", "buyout", "drr", "sell_through", "unsold_recovery"})
         a = simulate(1390, 18, 10, 0.3, 1, 26, 83, 300, runs=300, seed=7, ranges=R)
         b = simulate(1390, 18, 10, 0.3, 1, 26, 83, 300, runs=300, seed=7, ranges=R)
         self.assertEqual(a, b)
+        # [аудит 26.11, R14] спрос входит в риск: с непроданным остатком риск на партию не ниже риска на штуку
+        self.assertGreaterEqual(a["loss_pct"], a["unit_loss_pct"])
+        no_demand = {k: v for k, v in R.items() if k not in ("sell_through", "unsold_recovery")}
+        nd = simulate(1390, 18, 10, 0.3, 1, 26, 83, 300, runs=300, seed=7, ranges=no_demand)
+        self.assertEqual(nd["loss_pct"], nd["unit_loss_pct"])                 # без фактора спроса — прежняя модель
 
     def test_calibration_needs_five_facts_and_resists_outlier(self):
         import tempfile

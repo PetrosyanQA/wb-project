@@ -174,9 +174,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["payload", "sandbox", "prod"])
     ap.add_argument("--step", default="all", choices=["all", "card", "update", "status", "price", "stock"])
+    ap.add_argument("--yes", action="store_true", help="prod: реально писать в кабинет (только после «да» пользователя)")
     a = ap.parse_args()
     if a.mode == "payload":
         print(json.dumps(build([f"200000000000{i}" for i in range(len(VARIANTS))]), ensure_ascii=False, indent=1)); return
+    if a.mode == "prod" and not a.yes:       # правило wb-agent: любая запись в боевой кабинет — сухой прогон без --yes
+        cards = build([f"200000000000{i}" for i in range(len(VARIANTS))])
+        print(f"[DRY RUN] prod, шаг «{a.step}»: в боевой кабинет ничего не отправлено. Ушла бы карточка (баркоды условные):")
+        print(json.dumps(cards, ensure_ascii=False, indent=1))
+        print("Повторить с --yes только после «да» пользователя.")
+        return
     cycle(API(a.mode), a.step)
 
 

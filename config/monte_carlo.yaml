@@ -8,3 +8,7 @@ yuan:      {kind: mult, distribution: uniform, min: 1.00, max: 1.30, source: exp
 freight:   {kind: mult, distribution: uniform, min: 1.00, max: 1.50, source: expert, note: "доставка $/кг"}
 buyout:    {kind: mult, distribution: uniform, min: 0.85, max: 1.15, source: expert, clip: [30, 98]}
 drr:       {kind: abs,  distribution: uniform, min: 8,    max: 20,   source: expert, note: "ДРР от заказов, %"}
+# [аудит 26.11, R14] спрос: какая доля партии продаётся по плану; остаток уходит в распродажу/утиль с возвратом unsold_recovery
+# себестоимости. Без этого фактора риск убытка на штуку был «0 %» при любом товаре.
+sell_through: {kind: abs, distribution: triangular, min: 0.40, mode: 0.85, max: 1.00, source: expert, note: "доля партии, проданная по цене плана"}
+unsold_recovery: 0.30   # доля себестоимости, которую возвращает распродажа непроданного

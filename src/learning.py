@@ -129,6 +129,8 @@ def spp_daily() -> list[str]:
         for price in (1400, 1700, 2300, 3000):              # фиксированные цены продавца — видно, как гуляет полоса
             s = spp_at(r, price, "fbs")
             prev = next((h["spp"] for h in reversed(hist) if h["subject"] == str(sid) and h["price"] == str(price)), None)
+            if any(h["date"] == str(TODAY) and h["subject"] == str(sid) and h["price"] == str(price) for h in hist):
+                continue                                    # повторный запуск в тот же день не дублирует строки
             hist.append({"date": TODAY, "subject": sid, "price": price, "spp": s})
             if prev not in (None, "", str(s)) and s is not None and abs(float(prev) - s) >= 3:
                 out.append(f"СПП {WATCH.get(sid, sid)} при {price} ₽: {prev} → {s} %")

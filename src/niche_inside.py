@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 from src.outliers import clean_items
+from src.project_cfg import get as P
 from src.screen_white import BANDS, CNY, COM, REQ, econ, load, seller_for
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -34,7 +35,6 @@ STOP = set("""для из и в на с со по от до без под над
 BANNED = {"магнит": r"магнит|magsafe"}          # [правило пользователя 2026-11-01] запрет один — магниты
 DOCS = {"батарейки / аккумулятор": r"батаре|аккумул|usb|заряд", "электрика": r"электр|led|светодиод|ультразвук|пульт|мотор|солнечн",
         "детское / игрушка (ЧЗ 9503?)": r"детск|для детей|игрушк|для девоч|для мальч"}   # можно — пометка «что оформить»
-MIN_CARDS_MONOPOLY = 40                           # на < 40 карточках топ-6 ≈ 100 % всегда — это мало данных, а не монополия
 
 
 def stem(w: str) -> str:
@@ -48,7 +48,7 @@ def words(name: str) -> list[str]:
 
 def stats(seg: list[dict], sid: int, total: int) -> dict:
     sales = sum(r["sales"] for r in seg)
-    newp = sorted(r["sales"] for r in seg if "2025-08-01" <= (r.get("sku_first_date") or "") <= "2026-06-15")
+    newp = sorted(r["sales"] for r in seg if P("newcomer_from") <= (r.get("sku_first_date") or "") <= P("newcomer_to"))   # [R16] окно — project.yaml
     by = collections.Counter()
     for r in seg:
         by[r.get("seller")] += r["sales"]
@@ -58,12 +58,13 @@ def stats(seg: list[dict], sid: int, total: int) -> dict:
     vols = [r["package_length"] * r["package_width"] * r["package_height"] / 1000 for r in seg
             if r.get("package_length") and r.get("package_width") and r.get("package_height")]
     vol = st.median(vols) if len(vols) >= 3 else 2.0
-    seller, spp = seller_for(sid, buyer)
+    _, spp = seller_for(sid, buyer)
     com = COM.get(sid)
     p8 = None
-    if seller and com:
-        y = buyer * 0.11 / CNY
-        p8 = round(econ(seller, y, vol, max(0.1, 0.22 * vol), com, buyout, 8, 200)["net_profit"])
+    if spp is not None and com:                                 # [R7/R8/R16] как в отборе: СПП ≤ 18, ДРР 15, ¥ = china_pct, партия 300
+        seller = round(buyer / (1 - min(spp, P("pool.econ_spp_cap")) / 100))
+        y = buyer * P("pool.china_pct") / 100 / CNY
+        p8 = round(econ(seller, y, vol, max(0.1, 0.22 * vol), com, buyout, P("pool.econ_drr"), 300)["net_profit"])
     names = " ".join(r["name"] or "" for r in seg).lower()
     ban = [k for k, rx in BANNED.items() if len(re.findall(rx, names)) >= max(2, len(seg) * 0.3)]
     docs = [k for k, rx in DOCS.items() if len(re.findall(rx, names)) >= max(2, len(seg) * 0.3)]
@@ -80,15 +81,15 @@ def verdict(s: dict) -> str:
     if s["ban"]:
         return "❌ " + ", ".join(s["ban"])
     bad = []
-    if s["top6"] > 60 and s["cards"] >= MIN_CARDS_MONOPOLY:
+    if s["top6"] > P("pool.top6_max") and s["cards"] >= P("pool.monopoly_min_cards"):
         bad.append(f"монополия топ-6 {s['top6']} %")
-    elif s["top6"] > 60:
-        bad.append(f"мало карточек ({s['cards']}) — монополию не оценить")
-    if s["new"] < 5:
+    if s["cards"] < P("pool.min_cards"):
+        bad.append(f"мало карточек ({s['cards']}) — вывод СЛАБЫЙ")
+    if s["new"] < P("pool.min_newcomers"):
         bad.append("мало новичков")
-    elif s["p25"] < 20:
+    elif s["p25"] < P("pool.new_p25_min"):
         bad.append("новички слабые")
-    if s["buyout"] < 70:
+    if s["buyout"] < P("master.buyout_min"):
         bad.append(f"выкуп {s['buyout']:.0f} %")
     if s["profit8"] is not None and s["profit8"] <= 0:
         bad.append("убыток")
